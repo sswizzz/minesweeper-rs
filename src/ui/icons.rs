@@ -1,10 +1,291 @@
 use std::f32::consts::{FRAC_PI_4, TAU};
 
-use egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2, pos2, vec2};
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2, pos2, vec2};
 
 use super::theme::ThemeMode;
 
-/// Draws a crisp minimalist vector mine icon.
+/// Reactive expression for the classic Minesweeper smiley reset button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SmileyMood {
+    Happy,
+    Surprised,
+    Cool,
+    Dead,
+}
+
+/// Draws a classic sharp 45°-mitered 3D raised or sunken bevel rectangle.
+pub fn draw_bevel_rect(
+    painter: &Painter,
+    rect: Rect,
+    thickness: f32,
+    light: Color32,
+    dark: Color32,
+    fill: Color32,
+    raised: bool,
+) {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return;
+    }
+
+    let t = thickness.min(rect.width() * 0.45).min(rect.height() * 0.45).max(1.0);
+    let tl_color = if raised { light } else { dark };
+    let br_color = if raised { dark } else { light };
+
+    painter.rect_filled(rect, 0.0, fill);
+
+    let min = rect.min;
+    let max = rect.max;
+    let in_min = pos2(min.x + t, min.y + t);
+    let in_max = pos2(max.x - t, max.y - t);
+
+    // Top trapezoid
+    painter.add(Shape::convex_polygon(
+        vec![min, pos2(max.x, min.y), pos2(in_max.x, in_min.y), in_min],
+        tl_color,
+        Stroke::NONE,
+    ));
+    // Left trapezoid
+    painter.add(Shape::convex_polygon(
+        vec![min, in_min, pos2(in_min.x, in_max.y), pos2(min.x, max.y)],
+        tl_color,
+        Stroke::NONE,
+    ));
+    // Bottom trapezoid
+    painter.add(Shape::convex_polygon(
+        vec![
+            pos2(min.x, max.y),
+            pos2(in_min.x, in_max.y),
+            in_max,
+            max,
+        ],
+        br_color,
+        Stroke::NONE,
+    ));
+    // Right trapezoid
+    painter.add(Shape::convex_polygon(
+        vec![
+            pos2(max.x, min.y),
+            max,
+            in_max,
+            pos2(in_max.x, in_min.y),
+        ],
+        br_color,
+        Stroke::NONE,
+    ));
+}
+
+/// Draws a classic 3-digit 7-segment LED counter (clamped to `-99..=999`).
+pub fn draw_seven_segment_display(
+    painter: &Painter,
+    rect: Rect,
+    value: isize,
+    bg: Color32,
+    seg_off: Color32,
+    seg_on: Color32,
+) {
+    painter.rect_filled(rect, 0.0, bg);
+
+    let clamped = value.clamp(-99, 999);
+    let digits: [Option<u8>; 3] = if clamped < 0 {
+        let abs = (-clamped) as u8;
+        [None, Some(abs / 10), Some(abs % 10)]
+    } else {
+        let v = clamped as u16;
+        [Some((v / 100) as u8), Some(((v / 10) % 10) as u8), Some((v % 10) as u8)]
+    };
+
+    let pad_x = rect.width() * 0.07;
+    let pad_y = rect.height() * 0.12;
+    let inner = rect.shrink2(vec2(pad_x, pad_y));
+    let gap = inner.width() * 0.07;
+    let slot_w = (inner.width() - gap * 2.0) / 3.0;
+
+    for (idx, digit) in digits.iter().enumerate() {
+        let x0 = inner.min.x + idx as f32 * (slot_w + gap);
+        let slot = Rect::from_min_size(pos2(x0, inner.min.y), vec2(slot_w, inner.height()));
+        let mask = match digit {
+            None => 0b0000_0001, // Minus sign uses middle segment (g)
+            Some(d) => seven_segment_mask(*d),
+        };
+        draw_single_digit_segments(painter, slot, mask, seg_off, seg_on);
+    }
+}
+
+const fn seven_segment_mask(d: u8) -> u8 {
+    // Bit order: a(6) b(5) c(4) d(3) e(2) f(1) g(0)
+    match d {
+        0 => 0b0111_1110,
+        1 => 0b0011_0000,
+        2 => 0b0110_1101,
+        3 => 0b0111_1001,
+        4 => 0b0011_0011,
+        5 => 0b0101_1011,
+        6 => 0b0101_1111,
+        7 => 0b0111_0000,
+        8 => 0b0111_1111,
+        9 => 0b0111_1011,
+        _ => 0,
+    }
+}
+
+fn draw_single_digit_segments(
+    painter: &Painter,
+    slot: Rect,
+    mask: u8,
+    seg_off: Color32,
+    seg_on: Color32,
+) {
+    let w = slot.width();
+    let h = slot.height();
+    let t = (w * 0.22).max(2.0);
+    let half_t = t * 0.5;
+    let gap = (t * 0.22).max(0.8);
+
+    let x0 = slot.min.x;
+    let x1 = slot.max.x;
+    let y0 = slot.min.y;
+    let ym = slot.center().y;
+    let y1 = slot.max.y;
+
+    let h_seg = |y_center: f32, left: f32, right: f32| -> Vec<Pos2> {
+        let l = left + gap;
+        let r = right - gap;
+        vec![
+            pos2(l, y_center),
+            pos2(l + half_t, y_center - half_t),
+            pos2(r - half_t, y_center - half_t),
+            pos2(r, y_center),
+            pos2(r - half_t, y_center + half_t),
+            pos2(l + half_t, y_center + half_t),
+        ]
+    };
+
+    let v_seg = |x_center: f32, top: f32, bottom: f32| -> Vec<Pos2> {
+        let tp = top + gap;
+        let bt = bottom - gap;
+        vec![
+            pos2(x_center, tp),
+            pos2(x_center + half_t, tp + half_t),
+            pos2(x_center + half_t, bt - half_t),
+            pos2(x_center, bt),
+            pos2(x_center - half_t, bt - half_t),
+            pos2(x_center - half_t, tp + half_t),
+        ]
+    };
+
+    let segments = [
+        (6, h_seg(y0 + half_t, x0 + half_t, x1 - half_t)), // a (top)
+        (5, v_seg(x1 - half_t, y0 + half_t, ym)),          // b (top-right)
+        (4, v_seg(x1 - half_t, ym, y1 - half_t)),          // c (bottom-right)
+        (3, h_seg(y1 - half_t, x0 + half_t, x1 - half_t)), // d (bottom)
+        (2, v_seg(x0 + half_t, ym, y1 - half_t)),          // e (bottom-left)
+        (1, v_seg(x0 + half_t, y0 + half_t, ym)),          // f (top-left)
+        (0, h_seg(ym, x0 + half_t, x1 - half_t)),          // g (middle)
+    ];
+
+    let _ = h;
+    for (bit, pts) in segments {
+        let active = (mask & (1 << bit)) != 0;
+        let color = if active { seg_on } else { seg_off };
+        painter.add(Shape::convex_polygon(pts, color, Stroke::NONE));
+    }
+}
+
+/// Draws the iconic yellow/gold Minesweeper smiley face for the reset button.
+pub fn draw_smiley(
+    painter: &Painter,
+    center: Pos2,
+    radius: f32,
+    mood: SmileyMood,
+    face_fill: Color32,
+    outline: Color32,
+) {
+    let stroke_w = (radius * 0.12).max(1.2);
+    painter.circle_filled(center, radius, face_fill);
+    painter.circle_stroke(center, radius, Stroke::new(stroke_w, outline));
+
+    let eye_dx = radius * 0.34;
+    let eye_y = center.y - radius * 0.22;
+    let eye_r = (radius * 0.12).max(1.4);
+
+    match mood {
+        SmileyMood::Happy => {
+            painter.circle_filled(pos2(center.x - eye_dx, eye_y), eye_r, outline);
+            painter.circle_filled(pos2(center.x + eye_dx, eye_y), eye_r, outline);
+            draw_smile_arc(painter, center, radius, true, outline, stroke_w);
+        }
+        SmileyMood::Surprised => {
+            painter.circle_filled(pos2(center.x - eye_dx, eye_y), eye_r * 1.1, outline);
+            painter.circle_filled(pos2(center.x + eye_dx, eye_y), eye_r * 1.1, outline);
+            painter.circle_stroke(
+                pos2(center.x, center.y + radius * 0.34),
+                radius * 0.20,
+                Stroke::new(stroke_w, outline),
+            );
+        }
+        SmileyMood::Cool => {
+            // Classic black sunglasses
+            let lens_w = radius * 0.38;
+            let lens_h = radius * 0.26;
+            let left_lens = Rect::from_center_size(
+                pos2(center.x - radius * 0.31, eye_y + radius * 0.04),
+                vec2(lens_w, lens_h),
+            );
+            let right_lens = Rect::from_center_size(
+                pos2(center.x + radius * 0.31, eye_y + radius * 0.04),
+                vec2(lens_w, lens_h),
+            );
+            painter.rect_filled(left_lens, 1.5, outline);
+            painter.rect_filled(right_lens, 1.5, outline);
+            painter.line_segment(
+                [
+                    pos2(center.x - radius * 0.85, eye_y),
+                    pos2(center.x + radius * 0.85, eye_y),
+                ],
+                Stroke::new(stroke_w, outline),
+            );
+            draw_smile_arc(painter, center, radius, true, outline, stroke_w);
+        }
+        SmileyMood::Dead => {
+            let xr = radius * 0.14;
+            let x_stroke = Stroke::new(stroke_w, outline);
+            for sign in [-1.0f32, 1.0] {
+                let ec = pos2(center.x + sign * eye_dx, eye_y);
+                painter.line_segment([ec + vec2(-xr, -xr), ec + vec2(xr, xr)], x_stroke);
+                painter.line_segment([ec + vec2(xr, -xr), ec + vec2(-xr, xr)], x_stroke);
+            }
+            draw_smile_arc(painter, center, radius, false, outline, stroke_w);
+        }
+    }
+}
+
+fn draw_smile_arc(
+    painter: &Painter,
+    center: Pos2,
+    radius: f32,
+    smile: bool,
+    color: Color32,
+    stroke_w: f32,
+) {
+    let steps = 10;
+    let arc_r = radius * 0.48;
+    let (y_offset, start_a, end_a) = if smile {
+        (radius * 0.06, 0.35f32, std::f32::consts::PI - 0.35)
+    } else {
+        (radius * 0.68, std::f32::consts::PI + 0.4, TAU - 0.4)
+    };
+    let origin = pos2(center.x, center.y + y_offset);
+    let points: Vec<Pos2> = (0..=steps)
+        .map(|i| {
+            let t = i as f32 / steps as f32;
+            let a = start_a + t * (end_a - start_a);
+            origin + vec2(a.cos(), a.sin()) * arc_r
+        })
+        .collect();
+    painter.add(Shape::line(points, Stroke::new(stroke_w, color)));
+}
+
+/// Draws a crisp classic vector mine icon.
 pub fn draw_mine(
     painter: &Painter,
     center: Pos2,
@@ -28,10 +309,10 @@ pub fn draw_mine(
 
     painter.circle_filled(center, body_r, body_color);
     let glint_offset = vec2(-body_r * 0.3, -body_r * 0.3);
-    painter.circle_filled(center + glint_offset, (body_r * 0.26).max(1.2), highlight_color);
+    painter.circle_filled(center + glint_offset, (body_r * 0.25).max(1.2), highlight_color);
 }
 
-/// Draws a clean geometric flag icon.
+/// Draws an iconic classic Minesweeper flag with stepped base and triangular pennant.
 pub fn draw_flag(
     painter: &Painter,
     center: Pos2,
@@ -40,31 +321,35 @@ pub fn draw_flag(
     flag_color: Color32,
 ) {
     let half = size * 0.5;
-    let pole_x = center.x - half * 0.22;
-    let top_y = center.y - half * 0.62;
-    let bottom_y = center.y + half * 0.58;
-    let stroke_w = (size * 0.11).max(1.5);
+    let pole_x = center.x + half * 0.05;
+    let top_y = center.y - half * 0.65;
+    let bottom_y = center.y + half * 0.56;
+    let stroke_w = (size * 0.10).max(1.5);
 
     // Flagpole
     painter.line_segment(
         [pos2(pole_x, top_y), pos2(pole_x, bottom_y)],
         Stroke::new(stroke_w, pole_color),
     );
-    // Base
-    painter.line_segment(
-        [
-            pos2(pole_x - half * 0.28, bottom_y),
-            pos2(pole_x + half * 0.36, bottom_y),
-        ],
-        Stroke::new(stroke_w, pole_color),
-    );
 
-    // Pennant triangle
-    let tip = pos2(center.x + half * 0.55, top_y + half * 0.32);
-    let bottom_corner = pos2(pole_x, top_y + half * 0.64);
-    let top_corner = pos2(pole_x, top_y);
+    // Stepped classic base
+    let base_top = Rect::from_min_max(
+        pos2(pole_x - half * 0.28, bottom_y - half * 0.16),
+        pos2(pole_x + half * 0.28, bottom_y),
+    );
+    let base_bot = Rect::from_min_max(
+        pos2(pole_x - half * 0.48, bottom_y),
+        pos2(pole_x + half * 0.48, bottom_y + half * 0.18),
+    );
+    painter.rect_filled(base_top, 0.0, pole_color);
+    painter.rect_filled(base_bot, 0.0, pole_color);
+
+    // Classic left-pointing pennant
+    let tip = pos2(pole_x - half * 0.58, top_y + half * 0.28);
+    let bottom_corner = pos2(pole_x + stroke_w * 0.25, top_y + half * 0.56);
+    let top_corner = pos2(pole_x + stroke_w * 0.25, top_y);
     painter.add(Shape::convex_polygon(
-        vec![top_corner, tip, bottom_corner],
+        vec![top_corner, bottom_corner, tip],
         flag_color,
         Stroke::NONE,
     ));
@@ -78,13 +363,12 @@ pub fn draw_wrong_flag_x(painter: &Painter, center: Pos2, size: f32, color: Colo
     painter.line_segment([center + vec2(r, -r), center + vec2(-r, r)], stroke);
 }
 
-/// Draws a minimalist shovel / dig target icon for the Dig mode toggle.
+/// Draws a minimalist shovel / dig glyph for the Dig mode toggle.
 pub fn draw_dig_icon(painter: &Painter, center: Pos2, size: f32, color: Color32) {
     let r = size * 0.34;
     let stroke_w = (size * 0.11).max(1.6);
     let stroke = Stroke::new(stroke_w, color);
 
-    // Diagonal handle + spade head
     let handle_start = center + vec2(r * 0.85, -r * 0.85);
     let handle_end = center + vec2(-r * 0.15, r * 0.15);
     painter.line_segment([handle_start, handle_end], stroke);
@@ -99,7 +383,7 @@ pub fn draw_dig_icon(painter: &Painter, center: Pos2, size: f32, color: Color32)
     ));
 }
 
-/// Draws a sun (in Dark mode, suggesting switch to Light) or crescent moon (in Light mode).
+/// Draws a sun (in Dark mode, suggesting Light) or crescent moon (in Light mode).
 pub fn draw_theme_icon(
     painter: &Painter,
     center: Pos2,
@@ -108,11 +392,10 @@ pub fn draw_theme_icon(
     color: Color32,
     bg_cutout: Color32,
 ) {
-    let r = size * 0.25;
+    let r = size * 0.24;
     let stroke = Stroke::new((size * 0.09).max(1.4), color);
     match current_theme {
         ThemeMode::Dark => {
-            // Sun icon
             painter.circle_filled(center, r, color);
             for i in 0..8 {
                 let angle = (i as f32) * FRAC_PI_4;
@@ -124,8 +407,7 @@ pub fn draw_theme_icon(
             }
         }
         ThemeMode::Light => {
-            // Crescent moon icon
-            let outer_r = size * 0.36;
+            let outer_r = size * 0.35;
             painter.circle_filled(center, outer_r, color);
             painter.circle_filled(
                 center + vec2(outer_r * 0.42, -outer_r * 0.28),
@@ -136,37 +418,34 @@ pub fn draw_theme_icon(
     }
 }
 
-/// Draws a circular refresh/restart arrow.
-pub fn draw_reset_icon(painter: &Painter, center: Pos2, size: f32, color: Color32) {
-    let r = size * 0.34;
-    let stroke = Stroke::new((size * 0.11).max(1.6), color);
-    let steps = 18;
-    let start_angle = -0.35f32;
-    let end_angle = TAU * 0.78;
-    let points: Vec<Pos2> = (0..=steps)
-        .map(|i| {
-            let t = i as f32 / steps as f32;
-            let a = start_angle + t * (end_angle - start_angle);
-            center + vec2(a.cos(), a.sin()) * r
-        })
-        .collect();
-    painter.add(Shape::line(points, stroke));
+/// Draws a gear icon for Settings.
+pub fn draw_settings_icon(painter: &Painter, center: Pos2, size: f32, color: Color32) {
+    let r_inner = size * 0.22;
+    let r_ring = size * 0.29;
+    let r_tooth = size * 0.42;
+    let stroke_ring = Stroke::new((size * 0.11).max(1.6), color);
+    let tooth_stroke = Stroke::new((size * 0.13).max(1.8), color);
 
-    // Arrowhead at `start_angle`
-    let tip = center + vec2(start_angle.cos(), start_angle.sin()) * r;
-    let wing_a = tip + vec2(-size * 0.16, -size * 0.02);
-    let wing_b = tip + vec2(size * 0.01, -size * 0.17);
-    painter.add(Shape::convex_polygon(
-        vec![tip + vec2(size * 0.04, size * 0.06), wing_a, wing_b],
-        color,
-        Stroke::NONE,
-    ));
+    painter.circle_stroke(center, r_ring, stroke_ring);
+    for i in 0..8 {
+        let angle = (i as f32) * FRAC_PI_4;
+        let dir = vec2(angle.cos(), angle.sin());
+        painter.line_segment([center + dir * r_inner, center + dir * r_tooth], tooth_stroke);
+    }
+}
+
+/// Draws a crisp `×` close icon.
+pub fn draw_close_icon(painter: &Painter, center: Pos2, size: f32, color: Color32) {
+    let r = size * 0.30;
+    let stroke = Stroke::new((size * 0.12).max(1.6), color);
+    painter.line_segment([center + vec2(-r, -r), center + vec2(r, r)], stroke);
+    painter.line_segment([center + vec2(r, -r), center + vec2(-r, r)], stroke);
 }
 
 /// Draws a four-corner "fit to view" icon.
 pub fn draw_fit_icon(painter: &Painter, center: Pos2, size: f32, color: Color32) {
-    let r = size * 0.36;
-    let arm = size * 0.18;
+    let r = size * 0.35;
+    let arm = size * 0.17;
     let stroke = Stroke::new((size * 0.10).max(1.5), color);
 
     let corners = [

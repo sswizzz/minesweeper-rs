@@ -76,7 +76,7 @@ impl BoardViewport {
             return;
         }
 
-        let padding = 16.0;
+        let padding = 12.0;
         let avail_w = (rect.width() - padding * 2.0).max(64.0);
         let avail_h = (rect.height() - padding * 2.0).max(64.0);
 
@@ -115,6 +115,13 @@ impl BoardViewport {
     /// Top-left screen position of cell `(0, 0)`.
     pub fn board_origin(&self, rect: Rect, _cols: usize, _rows: usize) -> Pos2 {
         rect.min + self.offset
+    }
+
+    /// Bounding screen rectangle of the entire `cols × rows` grid.
+    pub fn board_rect(&self, rect: Rect, cols: usize, rows: usize) -> Rect {
+        let size = self.cell_size();
+        let origin = self.board_origin(rect, cols, rows);
+        Rect::from_min_size(origin, vec2(cols as f32 * size, rows as f32 * size))
     }
 
     /// Screen rectangle of `(col, row)`.

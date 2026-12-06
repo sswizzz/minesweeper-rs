@@ -2,6 +2,7 @@
 name = "minesweeper-rs"
 version = "0.1.0"
 edition = "2024"
+license = "AGPL-3.0-or-later"
 description = "Modern minimalist Minesweeper game in pure Rust for Android and Desktop"
 
 [lib]
@@ -13,18 +14,18 @@ name = "minesweeper-rs"
 path = "src/main.rs"
 
 [dependencies]
-eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow"] }
+eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow", "system_fonts"] }
 egui = { version = "0.38.0", default-features = false, features = ["default_fonts"] }
 log = "0.4.35"
 rand = "0.10.4"
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15.1"
-eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow", "android-native-activity"] }
+eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow", "system_fonts", "android-native-activity"] }
 winit = { version = "0.30.13", default-features = false, features = ["android-native-activity"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+eframe = { version = "0.38.0", default-features = false, features = ["default_fonts", "glow", "system_fonts", "x11", "wayland"] }
 
 [package.metadata.android]
 package = "com.minesweeper.rs"
