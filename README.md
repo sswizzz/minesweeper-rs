@@ -6,6 +6,12 @@ A classic 3D-bevel **Minesweeper** mobile game written in **100% pure Rust** usi
 
 ---
 
+## Download (Android APK)
+
+Pre-built signed `.apk` releases for ARM64 (`arm64-v8a`) Android devices are published on the [GitHub Releases](https://github.com/sswizzz/minesweeper-rs/releases/latest) page.
+
+---
+
 ## Features
 
 - **Classic 3D-Bevel Light & Dark Themes**:
@@ -14,7 +20,7 @@ A classic 3D-bevel **Minesweeper** mobile game written in **100% pure Rust** usi
   - **Reactive Smiley Reset Button**: Switches between Happy, Surprised (when pressing a cell), Cool (sunglasses on Win), and Dead (`X` eyes on Loss).
 - **Multi-Language Settings**:
   - Open **Settings** (gear icon) anytime without resetting your current board.
-  - Supports **6 languages** out of the box: **English**, **Tiếng Việt**, **日本語**, **한국어**, **简体中文**, and **Español**, with automatic OS font fallback via `eframe/system_fonts`.
+  - Supports **6 languages** out of the box: **English**, **Vietnamese**, **Japanese**, **Korean**, **Simplified Chinese**, and **Spanish**, with automatic OS font fallback via `eframe/system_fonts`.
 - **Mobile-First Touch Controls**:
   - **Safe First-Click**: The first tap always opens a safe `3 × 3` area with zero mines.
   - **Thumb-Friendly `Dig` / `Flag` Toggle**: Large 3D bevel buttons at the bottom within easy thumb reach.
@@ -51,7 +57,7 @@ cargo test
 cargo run --release
 ```
 
-> **Windows (`x86_64-pc-windows-gnu`) Tip:** If the repository sits inside a folder path containing non-ASCII characters (such as `Tài liệu`), MinGW's `ld.exe` may fail to open output files. Set an ASCII `CARGO_TARGET_DIR` before running Cargo:
+> **Windows (`x86_64-pc-windows-gnu`) Tip:** If the repository sits inside a folder path containing non-ASCII characters, MinGW's `ld.exe` may fail to open output files. Set an ASCII `CARGO_TARGET_DIR` before running Cargo:
 > ```powershell
 > $env:CARGO_TARGET_DIR = "C:\temp\minesweeper-target"
 > cargo run --release
@@ -79,11 +85,14 @@ cargo install cargo-apk
 ### Build or Run on Device
 
 ```bash
-# Build release APK -> target/release/apk/minesweeper-rs.apk
-cargo apk build --release
+# Build debug APK
+cargo apk build --lib
+
+# Build release APK (requires CARGO_APK_RELEASE_KEYSTORE and CARGO_APK_RELEASE_KEYSTORE_PASSWORD)
+cargo apk build --lib --release
 
 # Or build and install directly to a USB-debugging Android phone
-cargo apk run --release
+cargo apk run --lib --release
 ```
 
 ---

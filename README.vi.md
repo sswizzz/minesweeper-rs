@@ -6,6 +6,12 @@ Game dò mìn **Minesweeper** phong cách cổ điển viền nổi 3D viết b�
 
 ---
 
+## Tải về (Android APK)
+
+File `.apk` đã ký sẵn cho điện thoại Android ARM64 (`arm64-v8a`) được phát hành tại trang [GitHub Releases](https://github.com/sswizzz/minesweeper-rs/releases/latest).
+
+---
+
 ## Tính năng nổi bật
 
 - **Giao diện Cổ điển viền nổi 3D (Light & Dark Mode)**:
@@ -79,11 +85,14 @@ cargo install cargo-apk
 ### Biên dịch & Cài đặt lên điện thoại
 
 ```bash
-# Xuất file APK tại target/release/apk/minesweeper-rs.apk
-cargo apk build --release
+# Xuất file APK bản debug
+cargo apk build --lib
+
+# Xuất file APK bản release (cần cấu hình CARGO_APK_RELEASE_KEYSTORE và CARGO_APK_RELEASE_KEYSTORE_PASSWORD)
+cargo apk build --lib --release
 
 # Hoặc build và cài thẳng vào điện thoại đang bật USB Debugging
-cargo apk run --release
+cargo apk run --lib --release
 ```
 
 ---
