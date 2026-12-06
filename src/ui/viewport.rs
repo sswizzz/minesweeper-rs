@@ -55,10 +55,17 @@ impl Default for BoardViewport {
 impl BoardViewport {
     pub const DRAG_DEADZONE: f32 = 12.0;
     pub const LONG_PRESS_SECS: f64 = 0.35;
-    pub const MIN_ZOOM: f32 = 0.6;
-    pub const MAX_ZOOM: f32 = 2.5;
-    const MIN_COMFORTABLE_CELL: f32 = 34.0;
-    const MAX_FIT_CELL: f32 = 52.0;
+    pub const MIN_ZOOM: f32 = 1.0;
+    pub const MAX_ZOOM: f32 = 3.0;
+    const EDGE_PAD: f32 = 6.0;
+
+    fn bottom_pad() -> f32 {
+        if cfg!(target_os = "android") {
+            14.0
+        } else {
+            6.0
+        }
+    }
 
     /// Marks the viewport to re-center and re-fit on the next frame.
     pub fn request_fit(&mut self) {
@@ -70,33 +77,28 @@ impl BoardViewport {
         self.base_cell_size * self.zoom
     }
 
-    /// Computes comfortable cell sizing for the given grid and centers it within `rect`.
+    /// Fits the entire grid tightly edge-to-edge inside `rect` at default `1.0x` zoom.
     pub fn fit_to_rect(&mut self, rect: Rect, cols: usize, rows: usize) {
         if rect.width() <= 1.0 || rect.height() <= 1.0 || cols == 0 || rows == 0 {
             return;
         }
 
-        let padding = 12.0;
-        let avail_w = (rect.width() - padding * 2.0).max(64.0);
-        let avail_h = (rect.height() - padding * 2.0).max(64.0);
+        let pad = Self::EDGE_PAD;
+        let bot_pad = Self::bottom_pad();
+        let avail_w = (rect.width() - pad * 2.0).max(32.0);
+        let avail_h = (rect.height() - pad - bot_pad).max(32.0);
 
         let fit_w = avail_w / cols as f32;
         let fit_h = avail_h / rows as f32;
-        let fit_size = fit_w.min(fit_h);
 
-        // Keep larger grids comfortably tappable on narrow phone screens by allowing pan/zoom.
-        self.base_cell_size = fit_size.clamp(Self::MIN_COMFORTABLE_CELL, Self::MAX_FIT_CELL);
+        self.base_cell_size = fit_w.min(fit_h).max(8.0);
         self.zoom = 1.0;
 
         let board_w = cols as f32 * self.base_cell_size;
         let board_h = rows as f32 * self.base_cell_size;
 
         let ox = (rect.width() - board_w) * 0.5;
-        let oy = if board_h <= rect.height() {
-            (rect.height() - board_h) * 0.5
-        } else {
-            padding
-        };
+        let oy = pad + ((rect.height() - pad - bot_pad - board_h) * 0.5).max(0.0);
 
         self.offset = vec2(ox, oy);
         self.needs_fit = false;
@@ -185,7 +187,8 @@ impl BoardViewport {
     pub fn clamp_offset(&mut self, rect: Rect, cols: usize, rows: usize) {
         let board_w = cols as f32 * self.cell_size();
         let board_h = rows as f32 * self.cell_size();
-        let margin = 24.0;
+        let margin = Self::EDGE_PAD;
+        let bot_pad = Self::bottom_pad();
 
         if board_w + margin * 2.0 <= rect.width() {
             self.offset.x = (rect.width() - board_w) * 0.5;
@@ -195,10 +198,10 @@ impl BoardViewport {
             self.offset.x = self.offset.x.clamp(min_x, max_x);
         }
 
-        if board_h + margin * 2.0 <= rect.height() {
-            self.offset.y = (rect.height() - board_h) * 0.5;
+        if board_h + margin + bot_pad <= rect.height() {
+            self.offset.y = margin + (rect.height() - margin - bot_pad - board_h) * 0.5;
         } else {
-            let min_y = rect.height() - board_h - margin;
+            let min_y = rect.height() - board_h - bot_pad;
             let max_y = margin;
             self.offset.y = self.offset.y.clamp(min_y, max_y);
         }
@@ -405,7 +408,19 @@ mod tests {
         vp.offset = vec2(500.0, -5000.0);
         vp.clamp_offset(rect, 16, 30);
 
-        assert!(vp.offset.x <= 24.0);
-        assert!(vp.offset.y >= rect.height() - (30.0 * 40.0) - 24.0);
+        assert!(vp.offset.x <= BoardViewport::EDGE_PAD);
+        assert!(vp.offset.y >= rect.height() - (30.0 * 40.0) - BoardViewport::bottom_pad());
+    }
+
+    #[test]
+    fn fit_to_rect_fits_hard_grid_edge_to_edge_at_default_zoom() {
+        let mut vp = BoardViewport::default();
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 760.0));
+        vp.fit_to_rect(rect, 16, 30);
+
+        assert_eq!(vp.zoom, 1.0);
+        let board = vp.board_rect(rect, 16, 30);
+        assert!(board.width() <= rect.width() + 0.1);
+        assert!(board.height() <= rect.height() + 0.1);
     }
 }

@@ -19,18 +19,18 @@ File `.apk` đã ký sẵn cho điện thoại Android ARM64 (`arm64-v8a`) đư�
 ## Tính năng nổi bật
 
 - **Giao diện Cổ điển viền nổi 3D (Light & Dark Mode)**:
-  - **Light Mode**: Phong cách Win95/WinXP kinh điển nền xám bạc (`#C0C0C0`), viền nổi/lõm 3D sắc nét, đồng hồ LED 7 đoạn đỏ tươi và bảng màu số `1–8` quen thuộc.
-  - **Dark Mode**: Tông xám than (`#384048`) viền nổi 3D độ tương phản cao cùng màu số dịu mắt khi chơi ban đêm.
-  - **Nút Mặt Cười phản hồi trạng thái**: Tự đổi biểu cảm Vui (Happy), Ngạc nhiên (`:O` khi đang nhấn giữ ô), Đeo kính râm (Cool khi thắng), và Thua (`X_X` khi nổ mìn).
+  - **Light Mode**: Phong cách Win95/WinXP kinh điển nền xám bạc (`#C0C0C0`), viền nổi/lõm 3D sắc nét, đồng hồ LED 7 đoạn đỏ tươi và chữ số pixel đậm cổ điển (`1–8`).
+  - **Dark Mode**: Tông xám than (`#384048`) viền nổi 3D độ tương phản cao cùng số pixel màu dịu mắt khi chơi ban đêm.
+  - **Cụm nút Mìn / Mặt cười / Cờ gọn gàng trên thanh trên**: Chuyển nhanh chế độ Mở ô (icon Mìn) và Cắm cờ (icon Cờ đỏ) ngay cạnh Mặt cười — nhường toàn bộ phần màn hình bên dưới cho bàn cờ.
 - **Cài đặt Đa ngôn ngữ trong game**:
   - Mở **Cài đặt (Settings)** (nút bánh răng) bất cứ lúc nào mà không làm mất ván đang chơi.
-  - Hỗ trợ sẵn **6 ngôn ngữ**: **English**, **Tiếng Việt**, **日本語**, **한국어**, **简体中文**, và **Español**, tự động nạp font hệ thống qua `eframe/system_fonts`.
+  - Hỗ trợ sẵn **6 ngôn ngữ**: **English**, **Tiếng Việt**, **日本語**, **한국어**, **简体中文**, và **Español**, tích hợp sẵn font `Be Vietnam Pro` hiển thị tiếng Việt đồng đều sắc nét (không bị chữ đậm chữ nhạt) cùng `eframe/system_fonts` cho CJK.
 - **Điều khiển tối ưu cho Cảm ứng Điện thoại**:
+  - **Tự động vừa khít màn hình**: Mặc định mở game ở mức `1.0x` tràn khít gọn gàng, không thừa viền xám.
   - **First-click an toàn**: Lần chạm đầu tiên luôn mở vùng `3 × 3` an toàn, không bao giờ trúng mìn.
-  - **Thanh chuyển `Mở ô` / `Cắm cờ` dưới đáy màn hình**: Nút viền nổi 3D lớn vừa tầm ngón cái để chơi bằng một tay.
   - **Nhấn giữ cắm cờ (`350 ms`)**: Nhấn giữ vào ô chưa mở để cắm/gỡ cờ ngay cả khi đang ở chế độ mở ô, kèm vòng tròn tiến trình trực quan.
   - **Chording (Mở nhanh)**: Chạm vào ô số đã mở khi số cờ xung quanh bằng đúng số của ô đó để mở toàn bộ các ô lân cận.
-  - **Kéo & Thu phóng mượt mà**: Kéo 1 ngón để di chuyển bảng lớn, chụm/tách 2 ngón (pinch-to-zoom `0.6x–2.5x`) bám đúng tâm tay, kèm nút căn giữa nhanh.
+  - **Thu phóng & Kéo bàn cờ**: Chụm/tách 2 ngón (pinch-to-zoom tới `3.0x`) và kéo 1 ngón để di chuyển; chạm nút **Fit** hiện trên thanh trên khi đang phóng to để đưa về mặc định.
 - **3 Mức độ khó chuẩn màn hình dọc**:
   - **Dễ (Easy)**: `9 × 9` — 10 mìn
   - **Trung bình (Medium)**: `16 × 16` — 40 mìn
@@ -46,7 +46,7 @@ File `.apk` đã ký sẵn cho điện thoại Android ARM64 (`arm64-v8a`) đư�
 | **Cắm / Gỡ cờ** | Chạm ở chế độ `Cắm cờ` hoặc **nhấn giữ `350 ms`** | Chuột phải, chế độ `Cắm cờ`, hoặc giữ chuột trái |
 | **Di chuyển bàn cờ** | Kéo ngón tay (`> 12 dp`) | Giữ chuột trái và kéo |
 | **Phóng to / Thu nhỏ** | Chụm / tách 2 ngón tay | Cuộn con lăn chuột |
-| **Căn giữa màn hình** | Chạm nút căn giữa (`%`) | Bấm nút căn giữa (`%`) |
+| **Căn giữa màn hình** | Chạm nút **Fit** trên thanh trên (khi phóng to) | Bấm nút **Fit** |
 | **Ván mới** | Chạm nút **Mặt cười** | Click nút **Mặt cười** |
 
 ---
@@ -112,6 +112,8 @@ minesweeper-rs/
 ├── android/
 │   └── res/mipmap-*/        # Bộ icon ứng dụng Android (mdpi đến xxxhdpi)
 ├── assets/
+│   ├── fonts/
+│   │   └── BeVietnamPro-SemiBold.ttf
 │   └── logo.png             # Logo ứng dụng (512x512)
 └── src/
     ├── lib.rs               # Điểm vào Android (android_main) & export module

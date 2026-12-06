@@ -19,18 +19,18 @@ Pre-built signed `.apk` releases for ARM64 (`arm64-v8a`) Android devices are pub
 ## Features
 
 - **Classic 3D-Bevel Light & Dark Themes**:
-  - **Light Mode**: Iconic Win95/WinXP silver (`#C0C0C0`) 3D raised/sunken bevels, bright red 7-segment LED counters, and classic number colors (`1–8`).
-  - **Dark Mode**: High-contrast charcoal (`#384048`) 3D bevels with soft pastel numbers tailored for night play.
-  - **Reactive Smiley Reset Button**: Switches between Happy, Surprised (when pressing a cell), Cool (sunglasses on Win), and Dead (`X` eyes on Loss).
+  - **Light Mode**: Iconic Win95/WinXP silver (`#C0C0C0`) 3D raised/sunken bevels, bright red 7-segment LED counters, and chunky classic pixel-art numerals (`1–8`).
+  - **Dark Mode**: High-contrast charcoal (`#384048`) 3D bevels with soft pastel pixel-art numbers tailored for night play.
+  - **Reactive Smiley & Compact HUD**: Mine (Dig) and Red Flag mode buttons flank the reactive Smiley reset button right in the top status bar — leaving maximum edge-to-edge screen space for the board.
 - **Multi-Language Settings**:
   - Open **Settings** (gear icon) anytime without resetting your current board.
-  - Supports **6 languages** out of the box: **English**, **Vietnamese**, **Japanese**, **Korean**, **Simplified Chinese**, and **Spanish**, with automatic OS font fallback via `eframe/system_fonts`.
+  - Supports **6 languages** out of the box: **English**, **Vietnamese**, **Japanese**, **Korean**, **Simplified Chinese**, and **Spanish**, powered by the bundled `Be Vietnam Pro` font for crisp Vietnamese diacritics plus OS font fallback via `eframe/system_fonts`.
 - **Mobile-First Touch Controls**:
+  - **Auto-Fit Edge-to-Edge**: Boards fit cleanly inside the viewport at default `1.0x` zoom without wasted borders.
   - **Safe First-Click**: The first tap always opens a safe `3 × 3` area with zero mines.
-  - **Thumb-Friendly `Dig` / `Flag` Toggle**: Large 3D bevel buttons at the bottom within easy thumb reach.
   - **Long-Press Flag (`350 ms`)**: Press and hold any hidden cell to flag/unflag it with a circular progress ring, even while in `Dig` mode.
   - **Chording**: Tap a revealed numbered tile when adjacent flags match its number to open surrounding cells quickly.
-  - **Pan & Pinch-to-Zoom**: Drag with one finger to pan large boards and pinch with two fingers to zoom smoothly (`0.6x–2.5x`), plus a **Fit** button to recenter.
+  - **Pinch-to-Zoom & Pan**: Pinch with two fingers to zoom up to `3.0x` and drag with one finger to pan; tap the **Fit** button in the top bar when zoomed in to recenter.
 - **3 Portrait-Optimized Difficulties**:
   - **Easy**: `9 × 9` — 10 mines
   - **Medium**: `16 × 16` — 40 mines
@@ -112,6 +112,8 @@ minesweeper-rs/
 ├── android/
 │   └── res/mipmap-*/        # Android launcher icons (mdpi to xxxhdpi)
 ├── assets/
+│   ├── fonts/
+│   │   └── BeVietnamPro-SemiBold.ttf
 │   └── logo.png             # App logo (512x512)
 └── src/
     ├── lib.rs               # Android entry point (android_main) & module exports

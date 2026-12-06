@@ -355,32 +355,149 @@ pub fn draw_flag(
     ));
 }
 
+/// Draws a chunky classic pixel-art Minesweeper digit (`1..=8`) centered in `tile_rect`.
+pub fn draw_classic_digit(painter: &Painter, tile_rect: Rect, digit: u8, color: Color32) {
+    let Some(rows) = classic_digit_bitmap(digit) else {
+        return;
+    };
+
+    const COLS: usize = 7;
+    const ROWS: usize = 9;
+
+    let glyph_h = tile_rect.height() * 0.64;
+    let px = (glyph_h / ROWS as f32).min((tile_rect.width() * 0.62) / COLS as f32);
+    if px <= 0.5 {
+        return;
+    }
+
+    let total_w = COLS as f32 * px;
+    let total_h = ROWS as f32 * px;
+    let origin = pos2(
+        tile_rect.center().x - total_w * 0.5,
+        tile_rect.center().y - total_h * 0.5,
+    );
+
+    for (r, &bits) in rows.iter().enumerate() {
+        let y0 = origin.y + r as f32 * px;
+        let y1 = y0 + px;
+        let mut c = 0usize;
+        while c < COLS {
+            let bit = 1u8 << (COLS - 1 - c);
+            if (bits & bit) != 0 {
+                let start = c;
+                while c < COLS && (bits & (1u8 << (COLS - 1 - c))) != 0 {
+                    c += 1;
+                }
+                let x0 = origin.x + start as f32 * px;
+                let x1 = origin.x + c as f32 * px;
+                painter.rect_filled(Rect::from_min_max(pos2(x0, y0), pos2(x1, y1)), 0.0, color);
+            } else {
+                c += 1;
+            }
+        }
+    }
+}
+
+const fn classic_digit_bitmap(digit: u8) -> Option<[u8; 9]> {
+    match digit {
+        1 => Some([
+            0b000_1100,
+            0b001_1100,
+            0b011_1100,
+            0b000_1100,
+            0b000_1100,
+            0b000_1100,
+            0b000_1100,
+            0b011_1111,
+            0b011_1111,
+        ]),
+        2 => Some([
+            0b011_1110,
+            0b111_1111,
+            0b110_0011,
+            0b000_0111,
+            0b001_1110,
+            0b011_1000,
+            0b111_0000,
+            0b111_1111,
+            0b111_1111,
+        ]),
+        3 => Some([
+            0b011_1110,
+            0b111_1111,
+            0b110_0011,
+            0b001_1110,
+            0b001_1110,
+            0b000_0011,
+            0b110_0011,
+            0b111_1111,
+            0b011_1110,
+        ]),
+        4 => Some([
+            0b000_1110,
+            0b001_1110,
+            0b011_0110,
+            0b110_0110,
+            0b111_1111,
+            0b111_1111,
+            0b000_0110,
+            0b000_0110,
+            0b000_0110,
+        ]),
+        5 => Some([
+            0b111_1111,
+            0b111_1111,
+            0b110_0000,
+            0b111_1110,
+            0b111_1111,
+            0b000_0011,
+            0b110_0011,
+            0b111_1111,
+            0b011_1110,
+        ]),
+        6 => Some([
+            0b011_1110,
+            0b111_1111,
+            0b110_0000,
+            0b111_1110,
+            0b111_1111,
+            0b110_0011,
+            0b110_0011,
+            0b111_1111,
+            0b011_1110,
+        ]),
+        7 => Some([
+            0b111_1111,
+            0b111_1111,
+            0b000_0011,
+            0b000_0110,
+            0b000_1100,
+            0b001_1000,
+            0b001_1000,
+            0b001_1000,
+            0b001_1000,
+        ]),
+        8 => Some([
+            0b011_1110,
+            0b111_1111,
+            0b110_0011,
+            0b011_1110,
+            0b011_1110,
+            0b110_0011,
+            0b110_0011,
+            0b111_1111,
+            0b011_1110,
+        ]),
+        _ => None,
+    }
+}
+
 /// Draws a red X overlay used on misflagged cells when a game is lost.
 pub fn draw_wrong_flag_x(painter: &Painter, center: Pos2, size: f32, color: Color32) {
     let r = size * 0.34;
     let stroke = Stroke::new((size * 0.12).max(1.8), color);
     painter.line_segment([center + vec2(-r, -r), center + vec2(r, r)], stroke);
     painter.line_segment([center + vec2(r, -r), center + vec2(-r, r)], stroke);
-}
-
-/// Draws a minimalist shovel / dig glyph for the Dig mode toggle.
-pub fn draw_dig_icon(painter: &Painter, center: Pos2, size: f32, color: Color32) {
-    let r = size * 0.34;
-    let stroke_w = (size * 0.11).max(1.6);
-    let stroke = Stroke::new(stroke_w, color);
-
-    let handle_start = center + vec2(r * 0.85, -r * 0.85);
-    let handle_end = center + vec2(-r * 0.15, r * 0.15);
-    painter.line_segment([handle_start, handle_end], stroke);
-
-    let tip = center + vec2(-r * 0.95, r * 0.95);
-    let left = center + vec2(-r * 0.72, -r * 0.08);
-    let right = center + vec2(r * 0.08, r * 0.72);
-    painter.add(Shape::convex_polygon(
-        vec![left, tip, right],
-        color,
-        Stroke::NONE,
-    ));
 }
 
 /// Draws a sun (in Dark mode, suggesting Light) or crescent moon (in Light mode).

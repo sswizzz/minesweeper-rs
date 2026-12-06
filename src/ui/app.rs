@@ -1,8 +1,9 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui::{
-    Align, Align2, Area, Color32, FontId, Frame, Id, Layout, Margin, Order, Panel, Pos2, Rect,
-    RichText, Sense, Stroke, StrokeKind, Ui, Vec2, vec2,
+    Align, Align2, Area, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Id,
+    Layout, Margin, Order, Panel, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, vec2,
 };
 
 use crate::game::{Board, CellState, Difficulty, GameStatus, RevealOutcome};
@@ -27,6 +28,7 @@ pub struct MinesweeperApp {
 
 impl MinesweeperApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        Self::install_fonts(&cc.egui_ctx);
         let theme = ThemeMode::Dark;
         theme.palette().apply_to_ctx(&cc.egui_ctx);
         Self {
@@ -40,6 +42,27 @@ impl MinesweeperApp {
             finished_elapsed: None,
             chord_hint: None,
         }
+    }
+
+    fn install_fonts(ctx: &egui::Context) {
+        let mut fonts = FontDefinitions::default();
+        fonts.font_data.insert(
+            "be_vietnam_pro".to_owned(),
+            Arc::new(FontData::from_static(include_bytes!(
+                "../../assets/fonts/BeVietnamPro-SemiBold.ttf"
+            ))),
+        );
+        fonts
+            .families
+            .entry(FontFamily::Proportional)
+            .or_default()
+            .insert(0, "be_vietnam_pro".to_owned());
+        fonts
+            .families
+            .entry(FontFamily::Monospace)
+            .or_default()
+            .insert(0, "be_vietnam_pro".to_owned());
+        ctx.set_fonts(fonts);
     }
 
     fn reset_game(&mut self, difficulty: Difficulty) {
@@ -165,7 +188,7 @@ impl MinesweeperApp {
     }
 
     fn render_top_hud(&mut self, ui: &mut Ui, palette: &ThemePalette, s: &Strings) {
-        let top_inset = if cfg!(target_os = "android") { 28.0 } else { 8.0 };
+        let top_inset = if cfg!(target_os = "android") { 36.0 } else { 8.0 };
 
         Panel::top("top_hud")
             .show_separator_line(false)
@@ -173,20 +196,16 @@ impl MinesweeperApp {
                 Frame::NONE
                     .fill(palette.chassis_bg)
                     .inner_margin(Margin {
-                        left: 10,
-                        right: 10,
+                        left: 6,
+                        right: 6,
                         top: top_inset as i8,
-                        bottom: 6,
+                        bottom: 4,
                     }),
             )
             .show(ui, |ui| {
                 ui.vertical(|ui| {
-                    // Row 1: Difficulty bevel tabs + Theme & Settings buttons
                     self.render_utility_bar(ui, palette, s);
-
-                    ui.add_space(8.0);
-
-                    // Row 2: Classic sunken status bar with 7-segment LEDs & reactive smiley
+                    ui.add_space(6.0);
                     self.render_classic_status_bar(ui, palette, s);
                 });
             });
@@ -194,11 +213,14 @@ impl MinesweeperApp {
 
     fn render_utility_bar(&mut self, ui: &mut Ui, palette: &ThemePalette, s: &Strings) {
         let current = self.board.difficulty();
+        let show_fit = self.viewport.zoom > 1.02;
+
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 5.0;
-            let icon_btn_size = 34.0;
-            let right_reserved = icon_btn_size * 2.0 + 16.0;
-            let tab_w = ((ui.available_width() - right_reserved - 10.0) / 3.0).max(56.0);
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let icon_btn_size = 32.0;
+            let right_count = if show_fit { 3.0 } else { 2.0 };
+            let right_reserved = icon_btn_size * right_count + 4.0 * right_count + 4.0;
+            let tab_w = ((ui.available_width() - right_reserved - 8.0) / 3.0).max(52.0);
 
             for diff in Difficulty::ALL {
                 let selected = diff == current;
@@ -208,7 +230,7 @@ impl MinesweeperApp {
                     None
                 };
                 let resp =
-                    self.draw_bevel_button(ui, palette, vec2(tab_w, 32.0), selected, fill);
+                    self.draw_bevel_button(ui, palette, vec2(tab_w, 30.0), selected, fill);
                 let rect = resp.rect;
                 let text_color = if selected {
                     palette.dig_accent
@@ -219,7 +241,7 @@ impl MinesweeperApp {
                     rect.center(),
                     Align2::CENTER_CENTER,
                     Self::difficulty_label(s, diff),
-                    FontId::proportional(13.0),
+                    FontId::proportional(12.5),
                     text_color,
                 );
                 if resp.clicked() && !selected && !self.settings_open {
@@ -228,7 +250,7 @@ impl MinesweeperApp {
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
+                ui.spacing_mut().item_spacing.x = 4.0;
 
                 // Settings gear button
                 let settings_resp = self.draw_bevel_button(
@@ -241,7 +263,7 @@ impl MinesweeperApp {
                 icons::draw_settings_icon(
                     ui.painter(),
                     settings_resp.rect.center(),
-                    18.0,
+                    17.0,
                     palette.text_primary,
                 );
                 if settings_resp.on_hover_text(s.tooltip_settings).clicked() {
@@ -259,7 +281,7 @@ impl MinesweeperApp {
                 icons::draw_theme_icon(
                     ui.painter(),
                     theme_resp.rect.center(),
-                    18.0,
+                    17.0,
                     self.theme,
                     palette.text_primary,
                     palette.surface,
@@ -268,13 +290,33 @@ impl MinesweeperApp {
                     self.theme.toggle();
                     self.theme.palette().apply_to_ctx(ui.ctx());
                 }
+
+                // Compact Fit button when zoomed in
+                if show_fit {
+                    let fit_resp = self.draw_bevel_button(
+                        ui,
+                        palette,
+                        Vec2::splat(icon_btn_size),
+                        false,
+                        None,
+                    );
+                    icons::draw_fit_icon(
+                        ui.painter(),
+                        fit_resp.rect.center(),
+                        16.0,
+                        palette.dig_accent,
+                    );
+                    if fit_resp.on_hover_text(s.tooltip_fit).clicked() && !self.settings_open {
+                        self.viewport.request_fit();
+                    }
+                }
             });
         });
     }
 
     fn render_classic_status_bar(&mut self, ui: &mut Ui, palette: &ThemePalette, s: &Strings) {
         let bar_w = ui.available_width();
-        let bar_h = 54.0;
+        let bar_h = 52.0;
         let (bar_rect, _) = ui.allocate_exact_size(vec2(bar_w, bar_h), Sense::hover());
 
         // Classic sunken outer chassis bezel
@@ -288,9 +330,10 @@ impl MinesweeperApp {
             false,
         );
 
-        let inner = bar_rect.shrink(8.0);
-        let led_size = vec2(68.0, 36.0);
-        let smiley_size = Vec2::splat(38.0);
+        let inner = bar_rect.shrink(7.0);
+        let led_size = vec2(62.0, 34.0);
+        let btn_size = 38.0;
+        let center_gap = 6.0;
 
         // Left: 3-digit 7-segment mine counter
         let mine_led_rect = Rect::from_min_size(
@@ -338,8 +381,55 @@ impl MinesweeperApp {
             palette.led_on,
         );
 
+        // Center cluster: [Mine (Dig)] [Smiley (Reset)] [Flag]
+        let center = inner.center();
+        let step = btn_size + center_gap;
+
+        // Left of smiley: Mine icon button (Dig mode)
+        let dig_rect = Rect::from_center_size(
+            Pos2::new(center.x - step, center.y),
+            Vec2::splat(btn_size),
+        );
+        let dig_resp = ui.interact(dig_rect, Id::unique("mode_dig"), Sense::click());
+        let dig_active = self.mode == InteractionMode::Dig;
+        let dig_down = dig_active || (!self.settings_open && dig_resp.is_pointer_button_down_on());
+        let dig_fill = if dig_active {
+            palette.cell_revealed
+        } else {
+            palette.surface
+        };
+        icons::draw_bevel_rect(
+            ui.painter(),
+            dig_rect,
+            2.5,
+            palette.bevel_light,
+            palette.bevel_dark,
+            dig_fill,
+            !dig_down,
+        );
+        if dig_active {
+            ui.painter().rect_filled(
+                Rect::from_min_max(
+                    Pos2::new(dig_rect.min.x + 4.0, dig_rect.max.y - 4.5),
+                    Pos2::new(dig_rect.max.x - 4.0, dig_rect.max.y - 2.5),
+                ),
+                0.0,
+                palette.dig_accent,
+            );
+        }
+        icons::draw_mine(
+            ui.painter(),
+            dig_rect.center(),
+            10.5,
+            palette.mine_body,
+            dig_fill,
+        );
+        if dig_resp.on_hover_text(s.dig).clicked() && !self.settings_open {
+            self.mode = InteractionMode::Dig;
+        }
+
         // Center: Reactive 3D bevel smiley reset button
-        let smiley_rect = Rect::from_center_size(inner.center(), smiley_size);
+        let smiley_rect = Rect::from_center_size(center, Vec2::splat(btn_size));
         let smiley_resp = ui.interact(smiley_rect, Id::unique("smiley_reset"), Sense::click());
         let smiley_down = !self.settings_open && smiley_resp.is_pointer_button_down_on();
         icons::draw_bevel_rect(
@@ -364,131 +454,49 @@ impl MinesweeperApp {
         if smiley_resp.on_hover_text(s.tooltip_new_game).clicked() && !self.settings_open {
             self.reset_game(self.board.difficulty());
         }
-    }
 
-    fn render_bottom_bar(&mut self, ui: &mut Ui, palette: &ThemePalette, s: &Strings) {
-        let bottom_inset = if cfg!(target_os = "android") { 18.0 } else { 10.0 };
-
-        Panel::bottom("bottom_bar")
-            .show_separator_line(false)
-            .frame(
-                Frame::NONE
-                    .fill(palette.chassis_bg)
-                    .inner_margin(Margin {
-                        left: 10,
-                        right: 10,
-                        top: 6,
-                        bottom: bottom_inset as i8,
-                    }),
-            )
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let total_w = ui.available_width();
-                    let fit_w = 88.0;
-                    let toggle_w = ((total_w - fit_w - 16.0) * 0.5).max(88.0);
-                    let btn_h = 44.0;
-
-                    // Dig mode button
-                    if self.draw_mode_bevel_button(
-                        ui,
-                        palette,
-                        vec2(toggle_w, btn_h),
-                        self.mode == InteractionMode::Dig,
-                        palette.dig_accent,
-                        s.dig,
-                        |painter, center, color| {
-                            icons::draw_dig_icon(painter, center, 17.0, color);
-                        },
-                    ) && !self.settings_open
-                    {
-                        self.mode = InteractionMode::Dig;
-                    }
-
-                    // Flag mode button
-                    if self.draw_mode_bevel_button(
-                        ui,
-                        palette,
-                        vec2(toggle_w, btn_h),
-                        self.mode == InteractionMode::Flag,
-                        palette.flag_accent,
-                        s.flag,
-                        |painter, center, color| {
-                            icons::draw_flag(painter, center, 17.0, palette.flag_pole, color);
-                        },
-                    ) && !self.settings_open
-                    {
-                        self.mode = InteractionMode::Flag;
-                    }
-
-                    // Fit / Zoom reset button
-                    let fit_resp = self.draw_bevel_button(
-                        ui,
-                        palette,
-                        vec2(fit_w, btn_h),
-                        false,
-                        None,
-                    );
-                    let fit_rect = fit_resp.rect;
-                    icons::draw_fit_icon(
-                        ui.painter(),
-                        fit_rect.center() - vec2(20.0, 0.0),
-                        15.0,
-                        palette.text_primary,
-                    );
-                    let zoom_pct = (self.viewport.zoom * 100.0).round() as u32;
-                    ui.painter().text(
-                        fit_rect.center() + vec2(12.0, 0.0),
-                        Align2::CENTER_CENTER,
-                        format!("{zoom_pct}%"),
-                        FontId::proportional(12.5),
-                        palette.text_primary,
-                    );
-                    if fit_resp.on_hover_text(s.tooltip_fit).clicked() && !self.settings_open {
-                        self.viewport.request_fit();
-                    }
-                });
-            });
-    }
-
-    #[expect(clippy::too_many_arguments)]
-    fn draw_mode_bevel_button(
-        &self,
-        ui: &mut Ui,
-        palette: &ThemePalette,
-        size: Vec2,
-        active: bool,
-        accent: Color32,
-        label: &str,
-        draw_icon: impl FnOnce(&egui::Painter, Pos2, Color32),
-    ) -> bool {
-        let fill = if active {
-            Some(palette.cell_revealed)
-        } else {
-            None
-        };
-        let resp = self.draw_bevel_button(ui, palette, size, active, fill);
-        let rect = resp.rect;
-        let fg = if active { accent } else { palette.text_primary };
-
-        if active {
-            let bar = Rect::from_min_max(
-                Pos2::new(rect.min.x + 6.0, rect.max.y - 5.5),
-                Pos2::new(rect.max.x - 6.0, rect.max.y - 3.0),
-            );
-            ui.painter().rect_filled(bar, 0.0, accent);
-        }
-
-        draw_icon(ui.painter(), rect.center() - vec2(22.0, 0.0), fg);
-        ui.painter().text(
-            rect.center() + vec2(10.0, 0.0),
-            Align2::CENTER_CENTER,
-            label,
-            FontId::proportional(14.5),
-            fg,
+        // Right of smiley: Red Flag icon button (Flag mode)
+        let flag_rect = Rect::from_center_size(
+            Pos2::new(center.x + step, center.y),
+            Vec2::splat(btn_size),
         );
-
-        resp.clicked()
+        let flag_resp = ui.interact(flag_rect, Id::unique("mode_flag"), Sense::click());
+        let flag_active = self.mode == InteractionMode::Flag;
+        let flag_down = flag_active || (!self.settings_open && flag_resp.is_pointer_button_down_on());
+        let flag_fill = if flag_active {
+            palette.cell_revealed
+        } else {
+            palette.surface
+        };
+        icons::draw_bevel_rect(
+            ui.painter(),
+            flag_rect,
+            2.5,
+            palette.bevel_light,
+            palette.bevel_dark,
+            flag_fill,
+            !flag_down,
+        );
+        if flag_active {
+            ui.painter().rect_filled(
+                Rect::from_min_max(
+                    Pos2::new(flag_rect.min.x + 4.0, flag_rect.max.y - 4.5),
+                    Pos2::new(flag_rect.max.x - 4.0, flag_rect.max.y - 2.5),
+                ),
+                0.0,
+                palette.flag_accent,
+            );
+        }
+        icons::draw_flag(
+            ui.painter(),
+            flag_rect.center(),
+            20.0,
+            palette.flag_pole,
+            palette.flag_accent,
+        );
+        if flag_resp.on_hover_text(s.flag).clicked() && !self.settings_open {
+            self.mode = InteractionMode::Flag;
+        }
     }
 
     fn render_board_canvas(&mut self, ui: &mut Ui, palette: &ThemePalette, s: &Strings) {
@@ -662,11 +670,10 @@ impl MinesweeperApp {
                                 fill,
                             );
                         } else if cell.adjacent_mines > 0 {
-                            painter.text(
-                                tile.center(),
-                                Align2::CENTER_CENTER,
-                                cell.adjacent_mines.to_string(),
-                                FontId::monospace((tile.height() * 0.62).clamp(11.0, 30.0)),
+                            icons::draw_classic_digit(
+                                &painter,
+                                tile,
+                                cell.adjacent_mines,
                                 palette.number_color(cell.adjacent_mines),
                             );
                         }
@@ -691,7 +698,7 @@ impl MinesweeperApp {
 
     fn render_ready_hint(&self, ui: &Ui, rect: Rect, palette: &ThemePalette, s: &Strings) {
         let hint_rect = Rect::from_center_size(
-            Pos2::new(rect.center().x, rect.bottom() - 20.0),
+            Pos2::new(rect.center().x, rect.bottom() - 24.0),
             vec2((rect.width() - 24.0).min(340.0), 26.0),
         );
         icons::draw_bevel_rect(
@@ -731,9 +738,9 @@ impl MinesweeperApp {
             _ => return,
         };
 
-        let banner_w = (rect.width() - 28.0).min(340.0);
+        let banner_w = (rect.width() - 24.0).min(340.0);
         let banner_rect = Rect::from_center_size(
-            Pos2::new(rect.center().x, rect.top() + 30.0),
+            Pos2::new(rect.center().x, rect.top() + 28.0),
             vec2(banner_w, 42.0),
         );
         icons::draw_bevel_rect(
@@ -749,7 +756,7 @@ impl MinesweeperApp {
         let mut banner_ui = ui.new_child(egui::UiBuilder::new().max_rect(banner_rect.shrink(6.0)));
         banner_ui.horizontal(|ui| {
             ui.add_space(6.0);
-            ui.label(RichText::new(title).strong().size(14.5).color(accent));
+            ui.label(RichText::new(title).size(14.5).color(accent));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let resp = self.draw_bevel_button(ui, palette, vec2(96.0, 28.0), false, None);
                 ui.painter().text(
@@ -774,7 +781,6 @@ impl MinesweeperApp {
         let ctx = ui.ctx();
         let screen = ctx.content_rect();
 
-        // Full-screen dim scrim that closes the modal when tapped outside
         Area::new(Id::unique("settings_scrim"))
             .order(Order::Foreground)
             .fixed_pos(screen.min)
@@ -817,7 +823,6 @@ impl MinesweeperApp {
                             ui.horizontal(|ui| {
                                 ui.label(
                                     RichText::new(s.settings_title)
-                                        .strong()
                                         .size(17.0)
                                         .color(palette.text_primary),
                                 );
@@ -956,9 +961,13 @@ impl MinesweeperApp {
 
                             ui.add_space(6.0);
                             ui.label(
-                                RichText::new(format!("Minesweeper RS v0.1.0 • {}", s.license_label))
-                                    .size(11.5)
-                                    .color(palette.text_muted),
+                                RichText::new(format!(
+                                    "Minesweeper RS v{} • {}",
+                                    env!("CARGO_PKG_VERSION"),
+                                    s.license_label
+                                ))
+                                .size(11.5)
+                                .color(palette.text_muted),
                             );
                         });
                     });
@@ -976,7 +985,6 @@ impl eframe::App for MinesweeperApp {
         }
 
         self.render_top_hud(ui, &palette, s);
-        self.render_bottom_bar(ui, &palette, s);
         self.render_board_canvas(ui, &palette, s);
         self.render_settings_modal(ui, &palette, s);
     }
