@@ -143,7 +143,7 @@ jobs:
             "Classic 3D-bevel Minesweeper in pure Rust for Android (arm64-v8a)." \
             "" \
             "- File: \`$OUT_APK\` ($SIZE_STR)" \
-            "- Features: Light & Dark 3D-bevel themes, 7-segment LED counters, reactive smiley button, safe first-click, long-press flag, chording, pinch-to-zoom, 6 languages in Settings" \
+            "- Features: Light, Dark & OLED True-Black 3D-bevel themes, 7-segment LED counters, reactive smiley button, safe first-click, long-press flag, chording, pinch-to-zoom, 6 languages in Settings" \
             "- License: GNU AGPL-3.0")
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "$OUT_APK" --clobber
