@@ -2,6 +2,10 @@
 
 # Minesweeper RS
 
+<p align="center">
+  <img src="assets/logo.png" alt="Minesweeper RS Logo" width="96" />
+</p>
+
 Game dò mìn **Minesweeper** phong cách cổ điển viền nổi 3D viết bằng **100% Rust thuần** sử dụng [`egui`](https://github.com/emilk/egui) / `eframe` (backend OpenGL / OpenGL ES `glow`), đóng gói trực tiếp ra file **Android `.apk`** bằng `cargo-apk` và chạy thử được ngay trên **PC** với cửa sổ giả lập điện thoại dọc (`412 × 892`).
 
 ---
@@ -105,6 +109,10 @@ minesweeper-rs/
 ├── LICENSE                  # Giấy phép GNU Affero General Public License v3.0 (AGPL-3.0)
 ├── README.md                # Tài liệu tiếng Anh (trang chính)
 ├── README.vi.md             # Tài liệu tiếng Việt
+├── android/
+│   └── res/mipmap-*/        # Bộ icon ứng dụng Android (mdpi đến xxxhdpi)
+├── assets/
+│   └── logo.png             # Logo ứng dụng (512x512)
 └── src/
     ├── lib.rs               # Điểm vào Android (android_main) & export module
     ├── main.rs              # Điểm vào chạy thử trên Desktop (412x892)

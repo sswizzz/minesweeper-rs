@@ -30,6 +30,7 @@ eframe = { version = "0.38.0", default-features = false, features = ["default_fo
 [package.metadata.android]
 package = "com.minesweeper.rs"
 apk_name = "minesweeper-rs"
+resources = "android/res"
 build_targets = ["aarch64-linux-android"]
 strip = "default"
 
@@ -39,6 +40,8 @@ target_sdk_version = 35
 
 [package.metadata.android.application]
 label = "Minesweeper RS"
+icon = "@mipmap/ic_launcher"
+extract_native_libs = true
 
 [package.metadata.android.application.activity]
 orientation = "portrait"
