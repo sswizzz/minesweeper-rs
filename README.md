@@ -3,7 +3,7 @@
 # Minesweeper RS
 
 <p align="center">
-  <img src="assets/logo.png" alt="Minesweeper RS Logo" width="96" />
+  <img src="assets/icon.png" alt="Minesweeper RS Logo" width="96" />
 </p>
 
 A classic 3D-bevel **Minesweeper** mobile game written in **100% pure Rust** using [`egui`](https://github.com/emilk/egui) / `eframe` (OpenGL / OpenGL ES `glow` backend), packaged natively for **Android (`.apk`)** via `cargo-apk` and runnable directly on **Desktop** in a portrait phone preview (`412 × 892`).
@@ -114,7 +114,7 @@ minesweeper-rs/
 ├── assets/
 │   ├── fonts/
 │   │   └── BeVietnamPro-SemiBold.ttf
-│   └── logo.png             # App logo (512x512)
+│   └── icon.png             # App logo (512x512)
 └── src/
     ├── lib.rs               # Android entry point (android_main) & module exports
     ├── main.rs              # Desktop phone-preview entry point (412x892)

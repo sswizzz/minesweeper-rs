@@ -5,7 +5,7 @@ fn main() -> eframe::Result {
         .with_min_inner_size([320.0, 560.0])
         .with_title("Minesweeper RS (Mobile Preview)");
 
-    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/logo.png")) {
+    if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")) {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }
 
