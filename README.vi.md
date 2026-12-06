@@ -18,9 +18,10 @@ File `.apk` đã ký sẵn cho điện thoại Android ARM64 (`arm64-v8a`) đư�
 
 ## Tính năng nổi bật
 
-- **Giao diện Cổ điển viền nổi 3D (Light & Dark Mode)**:
+- **Giao diện Cổ điển viền nổi 3D (Dark / OLED / Light)**:
   - **Light Mode**: Phong cách Win95/WinXP kinh điển nền xám bạc (`#C0C0C0`), viền nổi/lõm 3D sắc nét, đồng hồ LED 7 đoạn đỏ tươi và chữ số pixel đậm cổ điển (`1–8`).
   - **Dark Mode**: Tông xám than (`#384048`) viền nổi 3D độ tương phản cao cùng số pixel màu dịu mắt khi chơi ban đêm.
+  - **OLED Mode**: Nền đen tuyền tuyệt đối (`#000000`) cho khung nền và các ô đã mở, tối ưu cho màn hình AMOLED/OLED giúp tiết kiệm pin và tăng độ tương phản.
   - **Cụm nút Mìn / Mặt cười / Cờ gọn gàng trên thanh trên**: Chuyển nhanh chế độ Mở ô (icon Mìn) và Cắm cờ (icon Cờ đỏ) ngay cạnh Mặt cười — nhường toàn bộ phần màn hình bên dưới cho bàn cờ.
 - **Cài đặt Đa ngôn ngữ trong game**:
   - Mở **Cài đặt (Settings)** (nút bánh răng) bất cứ lúc nào mà không làm mất ván đang chơi.

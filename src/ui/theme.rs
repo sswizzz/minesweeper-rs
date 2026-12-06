@@ -1,16 +1,18 @@
 use egui::{Color32, Context, Visuals};
 
-/// User-selectable color theme matching classic Light & Dark Minesweeper styles.
+/// User-selectable color theme matching classic Light, Dark & OLED Minesweeper styles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeMode {
     Dark,
+    Oled,
     Light,
 }
 
 impl ThemeMode {
     pub fn toggle(&mut self) {
         *self = match self {
-            Self::Dark => Self::Light,
+            Self::Dark => Self::Oled,
+            Self::Oled => Self::Light,
             Self::Light => Self::Dark,
         };
     }
@@ -18,6 +20,7 @@ impl ThemeMode {
     pub const fn palette(self) -> ThemePalette {
         match self {
             Self::Dark => ThemePalette::dark(),
+            Self::Oled => ThemePalette::oled(),
             Self::Light => ThemePalette::light(),
         }
     }
@@ -91,6 +94,44 @@ impl ThemePalette {
         }
     }
 
+    pub const fn oled() -> Self {
+        Self {
+            is_dark: true,
+            chassis_bg: Color32::BLACK,
+            surface: Color32::from_rgb(13, 15, 18),
+            bevel_light: Color32::from_rgb(53, 59, 69),
+            bevel_dark: Color32::from_rgb(7, 8, 10),
+            cell_hidden: Color32::from_rgb(22, 25, 30),
+            cell_revealed: Color32::BLACK,
+            cell_grid_line: Color32::from_rgb(24, 26, 31),
+            cell_mine_exploded: Color32::from_rgb(185, 28, 28),
+            cell_wrong_flag: Color32::from_rgb(74, 20, 28),
+            led_bg: Color32::BLACK,
+            led_off: Color32::from_rgb(43, 6, 6),
+            led_on: Color32::from_rgb(255, 42, 42),
+            smiley_fill: Color32::from_rgb(232, 184, 75),
+            smiley_outline: Color32::BLACK,
+            mine_body: Color32::from_rgb(226, 232, 240),
+            flag_pole: Color32::from_rgb(229, 233, 240),
+            flag_accent: Color32::from_rgb(255, 59, 78),
+            text_primary: Color32::from_rgb(241, 245, 249),
+            text_muted: Color32::from_rgb(148, 163, 184),
+            dig_accent: Color32::from_rgb(88, 180, 255),
+            win_accent: Color32::from_rgb(82, 224, 136),
+            loss_accent: Color32::from_rgb(255, 94, 108),
+            number_colors: [
+                Color32::from_rgb(88, 180, 255),  // 1: Electric Sky Blue
+                Color32::from_rgb(82, 224, 136),  // 2: Crisp Emerald
+                Color32::from_rgb(255, 94, 108),  // 3: Vivid Coral Red
+                Color32::from_rgb(180, 140, 255), // 4: Bright Violet
+                Color32::from_rgb(255, 180, 67),  // 5: Warm Gold Amber
+                Color32::from_rgb(60, 232, 216),  // 6: Crisp Cyan
+                Color32::from_rgb(241, 245, 249), // 7: Pure Crisp White
+                Color32::from_rgb(148, 163, 184), // 8: Cool Silver
+            ],
+        }
+    }
+
     pub const fn light() -> Self {
         Self {
             is_dark: false,
@@ -156,5 +197,30 @@ impl ThemePalette {
         visuals.widgets.active.bg_fill = self.dig_accent;
         visuals.widgets.active.fg_stroke.color = Color32::WHITE;
         ctx.set_visuals(visuals);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_mode_cycles_dark_oled_light() {
+        let mut mode = ThemeMode::Dark;
+        mode.toggle();
+        assert_eq!(mode, ThemeMode::Oled);
+        mode.toggle();
+        assert_eq!(mode, ThemeMode::Light);
+        mode.toggle();
+        assert_eq!(mode, ThemeMode::Dark);
+    }
+
+    #[test]
+    fn oled_palette_uses_true_black_surfaces() {
+        let oled = ThemeMode::Oled.palette();
+        assert!(oled.is_dark);
+        assert_eq!(oled.chassis_bg, Color32::BLACK);
+        assert_eq!(oled.cell_revealed, Color32::BLACK);
+        assert_eq!(oled.led_bg, Color32::BLACK);
     }
 }

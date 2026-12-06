@@ -861,10 +861,11 @@ impl MinesweeperApp {
                             );
                             ui.add_space(6.0);
                             ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 8.0;
-                                let btn_w = ((ui.available_width() - 8.0) * 0.5).max(80.0);
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                let btn_w = ((ui.available_width() - 12.0) / 3.0).max(60.0);
                                 for (mode, label) in [
                                     (ThemeMode::Dark, s.theme_dark),
+                                    (ThemeMode::Oled, s.theme_oled),
                                     (ThemeMode::Light, s.theme_light),
                                 ] {
                                     let selected = self.theme == mode;
@@ -891,7 +892,7 @@ impl MinesweeperApp {
                                         r.center(),
                                         Align2::CENTER_CENTER,
                                         label,
-                                        FontId::proportional(13.5),
+                                        FontId::proportional(13.0),
                                         if selected {
                                             palette.dig_accent
                                         } else {
@@ -976,6 +977,10 @@ impl MinesweeperApp {
 }
 
 impl eframe::App for MinesweeperApp {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        self.theme.palette().chassis_bg.to_normalized_gamma_f32()
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let palette = self.theme.palette();
         let s = self.language.strings();

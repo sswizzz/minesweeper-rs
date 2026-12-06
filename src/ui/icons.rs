@@ -500,7 +500,7 @@ pub fn draw_wrong_flag_x(painter: &Painter, center: Pos2, size: f32, color: Colo
     painter.line_segment([center + vec2(r, -r), center + vec2(-r, r)], stroke);
 }
 
-/// Draws a sun (in Dark mode, suggesting Light) or crescent moon (in Light mode).
+/// Draws the active theme indicator icon (Crescent Moon = Dark, Eclipse Ring = OLED, Sun = Light).
 pub fn draw_theme_icon(
     painter: &Painter,
     center: Pos2,
@@ -513,6 +513,26 @@ pub fn draw_theme_icon(
     let stroke = Stroke::new((size * 0.09).max(1.4), color);
     match current_theme {
         ThemeMode::Dark => {
+            let outer_r = size * 0.35;
+            painter.circle_filled(center, outer_r, color);
+            painter.circle_filled(
+                center + vec2(outer_r * 0.42, -outer_r * 0.28),
+                outer_r * 0.82,
+                bg_cutout,
+            );
+        }
+        ThemeMode::Oled => {
+            // High-contrast eclipse ring with pure-black center
+            let outer_r = size * 0.35;
+            painter.circle_filled(center, outer_r, Color32::BLACK);
+            painter.circle_stroke(center, outer_r, Stroke::new((size * 0.11).max(1.6), color));
+            painter.circle_filled(
+                center + vec2(outer_r * 0.42, -outer_r * 0.42),
+                (size * 0.07).max(1.2),
+                color,
+            );
+        }
+        ThemeMode::Light => {
             painter.circle_filled(center, r, color);
             for i in 0..8 {
                 let angle = (i as f32) * FRAC_PI_4;
@@ -522,15 +542,6 @@ pub fn draw_theme_icon(
                     stroke,
                 );
             }
-        }
-        ThemeMode::Light => {
-            let outer_r = size * 0.35;
-            painter.circle_filled(center, outer_r, color);
-            painter.circle_filled(
-                center + vec2(outer_r * 0.42, -outer_r * 0.28),
-                outer_r * 0.82,
-                bg_cutout,
-            );
         }
     }
 }

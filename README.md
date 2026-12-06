@@ -18,9 +18,10 @@ Pre-built signed `.apk` releases for ARM64 (`arm64-v8a`) Android devices are pub
 
 ## Features
 
-- **Classic 3D-Bevel Light & Dark Themes**:
+- **Classic 3D-Bevel Light, Dark & OLED Themes**:
   - **Light Mode**: Iconic Win95/WinXP silver (`#C0C0C0`) 3D raised/sunken bevels, bright red 7-segment LED counters, and chunky classic pixel-art numerals (`1–8`).
   - **Dark Mode**: High-contrast charcoal (`#384048`) 3D bevels with soft pastel pixel-art numbers tailored for night play.
+  - **OLED Mode**: True black (`#000000`) background and revealed cells designed for AMOLED phone screens to save battery and maximize contrast.
   - **Reactive Smiley & Compact HUD**: Mine (Dig) and Red Flag mode buttons flank the reactive Smiley reset button right in the top status bar — leaving maximum edge-to-edge screen space for the board.
 - **Multi-Language Settings**:
   - Open **Settings** (gear icon) anytime without resetting your current board.
