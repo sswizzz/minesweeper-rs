@@ -11,7 +11,7 @@ use crate::game::{Board, CellState, Difficulty, GameStatus, RevealOutcome};
 use super::i18n::{Language, Strings};
 use super::icons::{self, SmileyMood};
 use super::theme::{ThemeMode, ThemePalette};
-use super::viewport::{BoardAction, BoardViewport, InteractionMode};
+use super::mobile_viewport::{BoardAction, BoardViewport, InteractionMode};
 
 /// Main Minesweeper application implementing `eframe::App` (egui 0.38+).
 pub struct MinesweeperApp {
@@ -88,6 +88,7 @@ impl MinesweeperApp {
             Difficulty::Easy => s.easy,
             Difficulty::Medium => s.medium,
             Difficulty::Hard => s.hard,
+            Difficulty::Custom { .. } => s.custom,
         }
     }
 
@@ -222,7 +223,7 @@ impl MinesweeperApp {
             let right_reserved = icon_btn_size * right_count + 4.0 * right_count + 4.0;
             let tab_w = ((ui.available_width() - right_reserved - 8.0) / 3.0).max(52.0);
 
-            for diff in Difficulty::ALL {
+            for diff in Difficulty::PRESETS {
                 let selected = diff == current;
                 let fill = if selected {
                     Some(palette.cell_revealed)
@@ -713,7 +714,7 @@ impl MinesweeperApp {
         ui.painter().text(
             hint_rect.center(),
             Align2::CENTER_CENTER,
-            s.ready_hint,
+            s.ready_hint_mobile,
             FontId::proportional(11.5),
             palette.text_primary,
         );

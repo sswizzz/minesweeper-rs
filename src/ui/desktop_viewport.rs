@@ -2,33 +2,15 @@ use std::ops::Range;
 
 use egui::{PointerButton, Pos2, Rect, Response, Ui, Vec2, pos2, vec2};
 
-/// Primary tap behavior on unrevealed cells.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InteractionMode {
-    Dig,
-    Flag,
-}
-
-/// Discrete board actions emitted by the gesture recognizer.
+/// Discrete board actions emitted by the desktop mouse input handler.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoardAction {
-    TapCell(usize, usize),
-    LongPressFlag(usize, usize),
-    SecondaryFlag(usize, usize),
+    RevealCell(usize, usize),
+    ToggleFlag(usize, usize),
+    ChordCell(usize, usize),
 }
 
-#[derive(Clone, Copy, Debug)]
-struct PressState {
-    start_pos: Pos2,
-    last_pos: Pos2,
-    start_time: f64,
-    cell: (usize, usize),
-    is_panning: bool,
-    long_press_fired: bool,
-    was_multi_touch: bool,
-}
-
-/// Manages camera pan/zoom and mobile-first touch gestures (tap, drag pan, long-press, pinch-zoom).
+/// Manages desktop viewport camera (auto-fit, scroll zoom, drag pan) and classic PC mouse chording.
 #[derive(Debug)]
 pub struct BoardViewport {
     pub offset: Vec2,
@@ -36,7 +18,14 @@ pub struct BoardViewport {
     pub base_cell_size: f32,
     pub needs_fit: bool,
     last_canvas_size: Vec2,
-    press: Option<PressState>,
+    pressed_cell: Option<(usize, usize)>,
+    chord_preview_cell: Option<(usize, usize)>,
+    left_down: bool,
+    left_start_pos: Option<Pos2>,
+    left_last_pos: Option<Pos2>,
+    is_panning: bool,
+    chord_was_active: bool,
+    suppress_left_release: bool,
 }
 
 impl Default for BoardViewport {
@@ -44,28 +33,26 @@ impl Default for BoardViewport {
         Self {
             offset: Vec2::ZERO,
             zoom: 1.0,
-            base_cell_size: 36.0,
+            base_cell_size: 32.0,
             needs_fit: true,
             last_canvas_size: Vec2::ZERO,
-            press: None,
+            pressed_cell: None,
+            chord_preview_cell: None,
+            left_down: false,
+            left_start_pos: None,
+            left_last_pos: None,
+            is_panning: false,
+            chord_was_active: false,
+            suppress_left_release: false,
         }
     }
 }
 
 impl BoardViewport {
-    pub const DRAG_DEADZONE: f32 = 12.0;
-    pub const LONG_PRESS_SECS: f64 = 0.35;
+    pub const DRAG_DEADZONE: f32 = 10.0;
     pub const MIN_ZOOM: f32 = 1.0;
-    pub const MAX_ZOOM: f32 = 3.0;
-    const EDGE_PAD: f32 = 6.0;
-
-    fn bottom_pad() -> f32 {
-        if cfg!(target_os = "android") {
-            14.0
-        } else {
-            6.0
-        }
-    }
+    pub const MAX_ZOOM: f32 = 2.5;
+    const EDGE_PAD: f32 = 8.0;
 
     /// Marks the viewport to re-center and re-fit on the next frame.
     pub fn request_fit(&mut self) {
@@ -77,28 +64,27 @@ impl BoardViewport {
         self.base_cell_size * self.zoom
     }
 
-    /// Fits the entire grid tightly edge-to-edge inside `rect` at default `1.0x` zoom.
+    /// Fits the entire grid neatly inside `rect` at default `1.0x` zoom.
     pub fn fit_to_rect(&mut self, rect: Rect, cols: usize, rows: usize) {
         if rect.width() <= 1.0 || rect.height() <= 1.0 || cols == 0 || rows == 0 {
             return;
         }
 
         let pad = Self::EDGE_PAD;
-        let bot_pad = Self::bottom_pad();
         let avail_w = (rect.width() - pad * 2.0).max(32.0);
-        let avail_h = (rect.height() - pad - bot_pad).max(32.0);
+        let avail_h = (rect.height() - pad * 2.0).max(32.0);
 
         let fit_w = avail_w / cols as f32;
         let fit_h = avail_h / rows as f32;
 
-        self.base_cell_size = fit_w.min(fit_h).max(8.0);
+        self.base_cell_size = fit_w.min(fit_h).max(12.0);
         self.zoom = 1.0;
 
         let board_w = cols as f32 * self.base_cell_size;
         let board_h = rows as f32 * self.base_cell_size;
 
         let ox = (rect.width() - board_w) * 0.5;
-        let oy = pad + ((rect.height() - pad - bot_pad - board_h) * 0.5).max(0.0);
+        let oy = pad + ((rect.height() - pad * 2.0 - board_h) * 0.5).max(0.0);
 
         self.offset = vec2(ox, oy);
         self.needs_fit = false;
@@ -165,7 +151,7 @@ impl BoardViewport {
         }
     }
 
-    /// Returns visible `(col_range, row_range)` for fast culling.
+    /// Returns visible `(col_range, row_range)` for viewport culling.
     pub fn visible_cell_range(
         &self,
         rect: Rect,
@@ -188,7 +174,6 @@ impl BoardViewport {
         let board_w = cols as f32 * self.cell_size();
         let board_h = rows as f32 * self.cell_size();
         let margin = Self::EDGE_PAD;
-        let bot_pad = Self::bottom_pad();
 
         if board_w + margin * 2.0 <= rect.width() {
             self.offset.x = (rect.width() - board_w) * 0.5;
@@ -198,38 +183,30 @@ impl BoardViewport {
             self.offset.x = self.offset.x.clamp(min_x, max_x);
         }
 
-        if board_h + margin + bot_pad <= rect.height() {
-            self.offset.y = margin + (rect.height() - margin - bot_pad - board_h) * 0.5;
+        if board_h + margin * 2.0 <= rect.height() {
+            self.offset.y = (rect.height() - board_h) * 0.5;
         } else {
-            let min_y = rect.height() - board_h - bot_pad;
+            let min_y = rect.height() - board_h - margin;
             let max_y = margin;
             self.offset.y = self.offset.y.clamp(min_y, max_y);
         }
     }
 
-    /// Returns the currently pressed cell (for visual press feedback) if not panning.
-    pub fn pressed_cell(&self) -> Option<(usize, usize)> {
-        self.press
-            .filter(|p| !p.is_panning && !p.was_multi_touch)
-            .map(|p| p.cell)
+    /// Single hidden cell currently pressed with the left mouse button.
+    pub const fn pressed_cell(&self) -> Option<(usize, usize)> {
+        if self.is_panning || self.chord_preview_cell.is_some() {
+            None
+        } else {
+            self.pressed_cell
+        }
     }
 
-    /// Returns `(cell, 0.0..=1.0)` while holding a finger/button toward a long-press flag.
-    pub fn active_hold_progress(&self, now: f64) -> Option<((usize, usize), f32)> {
-        let p = self.press?;
-        if p.is_panning || p.long_press_fired || p.was_multi_touch {
-            return None;
-        }
-        let elapsed = (now - p.start_time).max(0.0);
-        // Delay visual ring slightly (80ms) so quick taps don't flash a ring.
-        if elapsed < 0.08 {
-            return None;
-        }
-        let progress = ((elapsed - 0.08) / (Self::LONG_PRESS_SECS - 0.08)).clamp(0.0, 1.0) as f32;
-        Some((p.cell, progress))
+    /// Center cell whose 3x3 neighborhood is currently depressed during Middle or Left+Right chord hold.
+    pub const fn chord_preview_cell(&self) -> Option<(usize, usize)> {
+        self.chord_preview_cell
     }
 
-    /// Processes touch, mouse, pan, and pinch-to-zoom events inside the board canvas.
+    /// Processes classic PC mouse actions (left reveal, right instant flag, middle/L+R chord, scroll zoom).
     pub fn handle_input(
         &mut self,
         ui: &Ui,
@@ -239,21 +216,8 @@ impl BoardViewport {
         rows: usize,
     ) -> Vec<BoardAction> {
         let mut actions = Vec::new();
-        let now = ui.input(|i| i.time);
 
-        // 1. Multi-touch pinch-to-zoom & 2-finger pan (mobile).
-        if let Some(mt) = ui.input(|i| i.multi_touch()) {
-            if let Some(press) = &mut self.press {
-                press.was_multi_touch = true;
-                press.is_panning = true;
-            }
-            self.apply_zoom_at(mt.zoom_delta, mt.center_pos, rect, cols, rows);
-            self.offset += mt.translation_delta;
-            self.clamp_offset(rect, cols, rows);
-            return actions;
-        }
-
-        // 2. Desktop mouse scroll wheel zoom (anchored at cursor).
+        // 1. Scroll wheel zoom anchored at cursor.
         if response.hovered() {
             let (scroll_y, hover_pos) =
                 ui.input(|i| (i.smooth_scroll_delta.y, i.pointer.hover_pos()));
@@ -264,83 +228,109 @@ impl BoardViewport {
             }
         }
 
-        // 3. Desktop right-click quick flag.
-        if response.secondary_clicked()
-            && let Some(pos) = response.interact_pointer_pos()
-            && let Some((c, r)) = self.screen_to_cell(pos, rect, cols, rows)
-        {
-            actions.push(BoardAction::SecondaryFlag(c, r));
-        }
-
-        // 4. Single-finger / primary pointer state machine.
-        let (primary_down, primary_pressed, primary_released, interact_pos) = ui.input(|i| {
+        let (
+            left_down,
+            left_pressed,
+            left_released,
+            right_down,
+            right_pressed,
+            middle_down,
+            hover_pos,
+            interact_pos,
+        ) = ui.input(|i| {
             (
                 i.pointer.button_down(PointerButton::Primary),
                 i.pointer.button_pressed(PointerButton::Primary),
                 i.pointer.button_released(PointerButton::Primary),
+                i.pointer.button_down(PointerButton::Secondary),
+                i.pointer.button_pressed(PointerButton::Secondary),
+                i.pointer.button_down(PointerButton::Middle),
+                i.pointer.hover_pos(),
                 i.pointer.interact_pos(),
             )
         });
 
-        if primary_pressed
-            && let Some(pos) = interact_pos
-            && rect.contains(pos)
-            && let Some(cell) = self.screen_to_cell(pos, rect, cols, rows)
-        {
-            self.press = Some(PressState {
-                start_pos: pos,
-                last_pos: pos,
-                start_time: now,
-                cell,
-                is_panning: false,
-                long_press_fired: false,
-                was_multi_touch: false,
-            });
+        let pointer_pos = hover_pos.or(interact_pos);
+        let hovered_cell = pointer_pos.and_then(|pos| self.screen_to_cell(pos, rect, cols, rows));
+
+        // 2. Classic Middle-button or simultaneous Left+Right chord hold.
+        let chord_hold_now =
+            middle_down || (left_down && right_down && (self.left_down || self.chord_was_active));
+
+        if chord_hold_now {
+            self.chord_was_active = true;
+            self.suppress_left_release = true;
+            self.pressed_cell = None;
+            self.chord_preview_cell = hovered_cell;
+        } else if self.chord_was_active {
+            if let Some((c, r)) = self.chord_preview_cell.take().or(hovered_cell) {
+                actions.push(BoardAction::ChordCell(c, r));
+            }
+            self.chord_was_active = false;
         }
 
-        if primary_down && let Some(mut press) = self.press {
-            if let Some(pos) = interact_pos {
-                let delta_from_start = pos - press.start_pos;
-                if !press.is_panning && delta_from_start.length() > Self::DRAG_DEADZONE {
-                    press.is_panning = true;
-                }
-                if press.is_panning {
-                    let frame_delta = pos - press.last_pos;
-                    self.offset += frame_delta;
+        // 3. Instant Right-click flag when not chording with Left button.
+        if right_pressed
+            && !left_down
+            && !self.chord_was_active
+            && let Some(pos) = pointer_pos
+            && let Some((c, r)) = self.screen_to_cell(pos, rect, cols, rows)
+        {
+            actions.push(BoardAction::ToggleFlag(c, r));
+        }
+
+        // 4. Left button single-cell press, optional zoomed drag-pan, and release reveal.
+        if left_pressed && let Some(pos) = pointer_pos && rect.contains(pos) {
+            self.left_down = true;
+            self.left_start_pos = Some(pos);
+            self.left_last_pos = Some(pos);
+            self.is_panning = false;
+            self.suppress_left_release = right_down;
+            self.pressed_cell = if right_down { None } else { hovered_cell };
+        }
+
+        if self.left_down
+            && left_down
+            && !chord_hold_now
+            && let Some(pos) = pointer_pos
+        {
+            if self.zoom > 1.01
+                && let Some(start) = self.left_start_pos
+                && !self.is_panning
+                && (pos - start).length() > Self::DRAG_DEADZONE
+            {
+                self.is_panning = true;
+                self.pressed_cell = None;
+            }
+
+            if self.is_panning {
+                if let Some(last) = self.left_last_pos {
+                    self.offset += pos - last;
                     self.clamp_offset(rect, cols, rows);
                 }
-                press.last_pos = pos;
+            } else if !self.suppress_left_release {
+                self.pressed_cell = hovered_cell;
             }
-
-            if !press.is_panning && !press.long_press_fired && !press.was_multi_touch {
-                let elapsed = now - press.start_time;
-                if elapsed >= Self::LONG_PRESS_SECS {
-                    press.long_press_fired = true;
-                    actions.push(BoardAction::LongPressFlag(press.cell.0, press.cell.1));
-                } else {
-                    // Keep animating the long-press hold ring smoothly.
-                    ui.ctx().request_repaint();
-                }
-            }
-
-            self.press = Some(press);
+            self.left_last_pos = Some(pos);
         }
 
-        if primary_released {
-            if let Some(press) = self.press.take()
-                && !press.is_panning
-                && !press.long_press_fired
-                && !press.was_multi_touch
+        if left_released || !left_down {
+            if left_released
+                && self.left_down
+                && !self.is_panning
+                && !self.suppress_left_release
+                && let Some((c, r)) = hovered_cell.or(self.pressed_cell)
             {
-                let release_cell = interact_pos
-                    .and_then(|pos| self.screen_to_cell(pos, rect, cols, rows))
-                    .unwrap_or(press.cell);
-                actions.push(BoardAction::TapCell(release_cell.0, release_cell.1));
-            } else {
-                self.press = None;
+                actions.push(BoardAction::RevealCell(c, r));
             }
-        } else if !primary_down {
-            self.press = None;
+            self.left_down = false;
+            self.left_start_pos = None;
+            self.left_last_pos = None;
+            self.is_panning = false;
+            self.pressed_cell = None;
+            if !left_down {
+                self.suppress_left_release = false;
+            }
         }
 
         actions
@@ -378,7 +368,7 @@ mod tests {
     #[test]
     fn screen_to_cell_and_cell_rect_round_trip() {
         let mut vp = BoardViewport::default();
-        let rect = Rect::from_min_size(pos2(0.0, 100.0), vec2(400.0, 600.0));
+        let rect = Rect::from_min_size(pos2(0.0, 100.0), vec2(400.0, 400.0));
         vp.fit_to_rect(rect, 9, 9);
 
         let cell_r = vp.cell_rect(rect, 9, 9, 3, 5);
@@ -394,7 +384,7 @@ mod tests {
         vp.zoom = 1.0;
         vp.offset = vec2(-100.0, -150.0);
 
-        let (cols_range, rows_range) = vp.visible_cell_range(rect, 16, 30);
+        let (cols_range, rows_range) = vp.visible_cell_range(rect, 30, 16);
         assert_eq!(cols_range, 2..6);
         assert_eq!(rows_range, 3..7);
     }
@@ -402,24 +392,24 @@ mod tests {
     #[test]
     fn clamp_offset_keeps_large_board_within_bounds() {
         let mut vp = BoardViewport::default();
-        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(380.0, 600.0));
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 500.0));
         vp.base_cell_size = 40.0;
         vp.zoom = 1.0;
         vp.offset = vec2(500.0, -5000.0);
-        vp.clamp_offset(rect, 16, 30);
+        vp.clamp_offset(rect, 30, 16);
 
         assert!(vp.offset.x <= BoardViewport::EDGE_PAD);
-        assert!(vp.offset.y >= rect.height() - (30.0 * 40.0) - BoardViewport::bottom_pad());
+        assert!(vp.offset.y >= rect.height() - (16.0 * 40.0) - BoardViewport::EDGE_PAD);
     }
 
     #[test]
-    fn fit_to_rect_fits_hard_grid_edge_to_edge_at_default_zoom() {
+    fn fit_to_rect_fits_desktop_expert_30x16_grid() {
         let mut vp = BoardViewport::default();
-        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 760.0));
-        vp.fit_to_rect(rect, 16, 30);
+        let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(920.0, 520.0));
+        vp.fit_to_rect(rect, 30, 16);
 
         assert_eq!(vp.zoom, 1.0);
-        let board = vp.board_rect(rect, 16, 30);
+        let board = vp.board_rect(rect, 30, 16);
         assert!(board.width() <= rect.width() + 0.1);
         assert!(board.height() <= rect.height() + 0.1);
     }

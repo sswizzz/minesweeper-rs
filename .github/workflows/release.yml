@@ -1,0 +1,499 @@
+name: Release Multi-Platform
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (e.g. v0.3.0)"
+        required: true
+        default: "v0.3.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build Android APK (ARM64)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+          components: clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+
+      - name: Install cargo-apk
+        run: cargo install cargo-apk --version 0.10.0 --locked
+
+      - name: Configure Android SDK and NDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          NDK_PATH=$(ls -d "$SDK_ROOT"/ndk/* | sort -V | tail -n 1)
+          echo "ANDROID_NDK_ROOT=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "Using SDK: $SDK_ROOT"
+          echo "Using NDK: $NDK_PATH"
+
+          if [ ! -d "$SDK_ROOT/platforms/android-35" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0"
+          fi
+
+      - name: Run Android clippy check
+        run: cargo clippy --target aarch64-linux-android --lib -- -D warnings
+
+      - name: Prepare release signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > /tmp/release.keystore
+            echo "CARGO_APK_RELEASE_KEYSTORE=/tmp/release.keystore" >> "$GITHUB_ENV"
+            echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v \
+              -keystore /tmp/release.keystore \
+              -storetype PKCS12 \
+              -alias minesweeper \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass android \
+              -keypass android \
+              -dname "CN=Minesweeper RS,O=MinesweeperRS,C=US"
+            echo "CARGO_APK_RELEASE_KEYSTORE=/tmp/release.keystore" >> "$GITHUB_ENV"
+            echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build, align, sign & verify release APK
+        run: |
+          cargo apk build --lib --release
+          RAW_APK=$(find target -path "*/release/apk/*.apk" ! -name "*-unaligned.apk" | head -n 1)
+          if [ -z "$RAW_APK" ] || [ ! -f "$RAW_APK" ]; then
+            echo "Error: Signed/aligned APK not found!"
+            find target -maxdepth 4
+            exit 1
+          fi
+
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          echo "Using build-tools: $BUILD_TOOLS"
+
+          TAG="${{ github.event.inputs.release_tag || github.ref_name }}"
+          OUT_APK="minesweeper-rs-${TAG}-android-arm64.apk"
+
+          # Ensure resources.arsc is uncompressed (required for Android 11+ / API 30+),
+          # then page-align and sign with v1+v2+v3 APK signature schemes.
+          rm -rf /tmp/apk_repack
+          mkdir -p /tmp/apk_repack
+          cp "$RAW_APK" /tmp/apk_repack/work.apk
+          zip -d /tmp/apk_repack/work.apk "META-INF/*" >/dev/null 2>&1 || true
+          if unzip -l /tmp/apk_repack/work.apk | grep -q "resources.arsc"; then
+            (cd /tmp/apk_repack && unzip -o -q work.apk resources.arsc && zip -d -q work.apk resources.arsc && zip -0 -q work.apk resources.arsc)
+          fi
+
+          "$BUILD_TOOLS/zipalign" -f -p 4 /tmp/apk_repack/work.apk /tmp/apk_repack/aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$CARGO_APK_RELEASE_KEYSTORE" \
+            --ks-pass "pass:$CARGO_APK_RELEASE_KEYSTORE_PASSWORD" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$OUT_APK" \
+            /tmp/apk_repack/aligned.apk
+
+          echo "=== Verifying APK alignment & signature ==="
+          "$BUILD_TOOLS/zipalign" -c -v 4 "$OUT_APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$OUT_APK"
+          unzip -v "$OUT_APK" | awk '/resources\.arsc/ { if ($2 != "Stored") { print "ERROR: resources.arsc is compressed (" $2 ")!"; exit 1 } }'
+          unzip -l "$OUT_APK" | grep -q "ic_launcher.png"
+
+          ls -lh "$OUT_APK"
+          echo "OUT_APK=$OUT_APK" >> "$GITHUB_ENV"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: ${{ env.OUT_APK }}
+
+  build-windows:
+    name: Build Windows EXE (x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+          components: clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+
+      - name: Run unit tests & clippy
+        run: |
+          cargo test
+          cargo clippy --all-targets -- -D warnings
+
+      - name: Build & package Windows EXE
+        shell: pwsh
+        run: |
+          cargo build --release --bin minesweeper-rs --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $tag = "${{ github.event.inputs.release_tag || github.ref_name }}"
+          $out = "minesweeper-rs-$tag-windows-x64.exe"
+          Copy-Item "target/x86_64-pc-windows-msvc/release/minesweeper-rs.exe" $out -Force
+          Write-Output "Built $out ($((Get-Item $out).Length) bytes)"
+          Add-Content -Path $env:GITHUB_ENV -Value "OUT_EXE=$out"
+
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: ${{ env.OUT_EXE }}
+
+  build-macos:
+    name: Build macOS Universal DMG
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain (Apple Silicon + Intel)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+          components: clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: macos
+
+      - name: Run unit tests & clippy
+        run: |
+          cargo test
+          cargo clippy --all-targets -- -D warnings
+
+      - name: Build Universal Binary, .app bundle & DMG
+        run: |
+          cargo build --release --bin minesweeper-rs --target aarch64-apple-darwin
+          cargo build --release --bin minesweeper-rs --target x86_64-apple-darwin
+
+          TAG="${{ github.event.inputs.release_tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            VERSION="0.3.0"
+          fi
+
+          APP_DIR="Minesweeper RS.app"
+          rm -rf "$APP_DIR" AppIcon.iconset dmg_staging
+          mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+
+          lipo -create \
+            target/aarch64-apple-darwin/release/minesweeper-rs \
+            target/x86_64-apple-darwin/release/minesweeper-rs \
+            -output "$APP_DIR/Contents/MacOS/minesweeper-rs"
+          chmod +x "$APP_DIR/Contents/MacOS/minesweeper-rs"
+
+          # Generate macOS .icns icon from assets/icon.png
+          mkdir -p AppIcon.iconset
+          sips -z 16 16     assets/icon.png --out AppIcon.iconset/icon_16x16.png >/dev/null
+          sips -z 32 32     assets/icon.png --out AppIcon.iconset/icon_16x16@2x.png >/dev/null
+          sips -z 32 32     assets/icon.png --out AppIcon.iconset/icon_32x32.png >/dev/null
+          sips -z 64 64     assets/icon.png --out AppIcon.iconset/icon_32x32@2x.png >/dev/null
+          sips -z 128 128   assets/icon.png --out AppIcon.iconset/icon_128x128.png >/dev/null
+          sips -z 256 256   assets/icon.png --out AppIcon.iconset/icon_128x128@2x.png >/dev/null
+          sips -z 256 256   assets/icon.png --out AppIcon.iconset/icon_256x256.png >/dev/null
+          sips -z 512 512   assets/icon.png --out AppIcon.iconset/icon_256x256@2x.png >/dev/null
+          sips -z 512 512   assets/icon.png --out AppIcon.iconset/icon_512x512.png >/dev/null
+          sips -z 1024 1024 assets/icon.png --out AppIcon.iconset/icon_512x512@2x.png >/dev/null
+          iconutil -c icns AppIcon.iconset -o "$APP_DIR/Contents/Resources/AppIcon.icns"
+
+          cat > "$APP_DIR/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDevelopmentRegion</key>
+            <string>en</string>
+            <key>CFBundleDisplayName</key>
+            <string>Minesweeper RS</string>
+            <key>CFBundleExecutable</key>
+            <string>minesweeper-rs</string>
+            <key>CFBundleIconFile</key>
+            <string>AppIcon</string>
+            <key>CFBundleIdentifier</key>
+            <string>com.minesweeper.rs</string>
+            <key>CFBundleInfoDictionaryVersion</key>
+            <string>6.0</string>
+            <key>CFBundleName</key>
+            <string>Minesweeper RS</string>
+            <key>CFBundlePackageType</key>
+            <string>APPL</string>
+            <key>CFBundleShortVersionString</key>
+            <string>${VERSION}</string>
+            <key>CFBundleVersion</key>
+            <string>${VERSION}</string>
+            <key>LSApplicationCategoryType</key>
+            <string>public.app-category.puzzle-games</string>
+            <key>LSMinimumSystemVersion</key>
+            <string>11.0</string>
+            <key>NSHighResolutionCapable</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          codesign --force --deep --sign - "$APP_DIR"
+          codesign --verify --deep --strict --verbose=2 "$APP_DIR"
+          lipo -info "$APP_DIR/Contents/MacOS/minesweeper-rs"
+
+          OUT_DMG="minesweeper-rs-${TAG}-macos-universal.dmg"
+          mkdir -p dmg_staging
+          cp -R "$APP_DIR" dmg_staging/
+          ln -s /Applications dmg_staging/Applications
+          hdiutil create -volname "Minesweeper RS" -srcfolder dmg_staging -ov -format UDZO "$OUT_DMG"
+          ls -lh "$OUT_DMG"
+          echo "OUT_DMG=$OUT_DMG" >> "$GITHUB_ENV"
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: ${{ env.OUT_DMG }}
+
+  build-linux:
+    name: Build Linux Packages (x64 tar.gz & deb)
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux GUI build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            libfontconfig1-dev \
+            libwayland-dev \
+            libx11-dev \
+            libgl1-mesa-dev
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+          components: clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: linux
+
+      - name: Run unit tests & clippy
+        run: |
+          cargo test
+          cargo clippy --all-targets -- -D warnings
+
+      - name: Build & package Linux (.tar.gz and .deb)
+        run: |
+          cargo build --release --bin minesweeper-rs --target x86_64-unknown-linux-gnu
+          BIN="target/x86_64-unknown-linux-gnu/release/minesweeper-rs"
+          echo "=== Dynamic library check ==="
+          ldd "$BIN"
+
+          TAG="${{ github.event.inputs.release_tag || github.ref_name }}"
+          DEB_VER="${TAG#v}"
+          if [[ ! "$DEB_VER" =~ ^[0-9] ]]; then
+            DEB_VER="0.3.0"
+          fi
+
+          # 1. Portable .tar.gz archive
+          TAR_DIR="minesweeper-rs-${TAG}-linux-x64"
+          OUT_TAR="${TAR_DIR}.tar.gz"
+          rm -rf "$TAR_DIR"
+          mkdir -p "$TAR_DIR"
+          cp "$BIN" "$TAR_DIR/minesweeper-rs"
+          chmod 0755 "$TAR_DIR/minesweeper-rs"
+          cp assets/icon.png "$TAR_DIR/minesweeper-rs.png"
+
+          cat > "$TAR_DIR/minesweeper-rs.desktop" <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Minesweeper RS
+          Comment=Classic 3D-bevel Minesweeper in pure Rust
+          Exec=minesweeper-rs
+          Icon=minesweeper-rs
+          Terminal=false
+          Categories=Game;LogicGame;
+          EOF
+
+          cat > "$TAR_DIR/README-LINUX.txt" <<'EOF'
+          Minesweeper RS (Linux x86_64 Portable)
+          ======================================
+
+          Run directly from this extracted folder:
+            ./minesweeper-rs
+
+          Config & Best Times are stored in:
+            ~/.config/minesweeper-rs/config.txt
+          EOF
+
+          tar -czf "$OUT_TAR" "$TAR_DIR"
+          ls -lh "$OUT_TAR"
+
+          # 2. Debian / Ubuntu .deb package
+          OUT_DEB="minesweeper-rs-${TAG}-linux-amd64.deb"
+          rm -rf pkg-deb
+          mkdir -p \
+            pkg-deb/DEBIAN \
+            pkg-deb/usr/bin \
+            pkg-deb/usr/share/applications \
+            pkg-deb/usr/share/icons/hicolor/512x512/apps
+
+          install -m 0755 "$BIN" pkg-deb/usr/bin/minesweeper-rs
+          install -m 0644 "$TAR_DIR/minesweeper-rs.desktop" pkg-deb/usr/share/applications/minesweeper-rs.desktop
+          install -m 0644 assets/icon.png pkg-deb/usr/share/icons/hicolor/512x512/apps/minesweeper-rs.png
+
+          cat > pkg-deb/DEBIAN/control <<EOF
+          Package: minesweeper-rs
+          Version: ${DEB_VER}
+          Section: games
+          Priority: optional
+          Architecture: amd64
+          Maintainer: sswizzz <https://github.com/sswizzz/minesweeper-rs>
+          Depends: libc6 (>= 2.35), libfontconfig1, libgl1 | libegl1
+          Homepage: https://github.com/sswizzz/minesweeper-rs
+          Description: Classic 3D-bevel Minesweeper in pure Rust
+           Lightweight classic Minesweeper desktop game with Dark, OLED, and Light
+           3D-bevel themes, chording, custom grids, Best Times, and 6 languages.
+          EOF
+
+          dpkg-deb --build --root-owner-group pkg-deb "$OUT_DEB"
+          dpkg-deb --info "$OUT_DEB"
+          dpkg-deb --contents "$OUT_DEB"
+          ls -lh "$OUT_DEB"
+
+          echo "OUT_TAR=$OUT_TAR" >> "$GITHUB_ENV"
+          echo "OUT_DEB=$OUT_DEB" >> "$GITHUB_ENV"
+
+      - name: Upload Linux packages artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: |
+            ${{ env.OUT_TAR }}
+            ${{ env.OUT_DEB }}
+
+  publish-release:
+    name: Publish Unified GitHub Release
+    needs: [build-android, build-windows, build-macos, build-linux]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate checksums & release notes
+        run: |
+          TAG="${{ github.event.inputs.release_tag || github.ref_name }}"
+          cd release-assets
+          ls -lh
+
+          sha256sum minesweeper-rs-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+          APK="minesweeper-rs-${TAG}-android-arm64.apk"
+          EXE="minesweeper-rs-${TAG}-windows-x64.exe"
+          DMG="minesweeper-rs-${TAG}-macos-universal.dmg"
+          TAR="minesweeper-rs-${TAG}-linux-x64.tar.gz"
+          DEB="minesweeper-rs-${TAG}-linux-amd64.deb"
+
+          fmt_size() {
+            du -h "$1" | cut -f1
+          }
+
+          cat > ../release-notes.md <<EOF
+          Classic 3D-bevel **Minesweeper RS** in 100% pure Rust — now unified into a single cross-platform release for **Android**, **Windows**, **macOS**, and **Linux**.
+
+          ### Downloads
+
+          | Platform | File | Size | Target / Notes |
+          | :--- | :--- | :--- | :--- |
+          | **Android** | \`${APK}\` | $(fmt_size "$APK") | ARM64 (\`arm64-v8a\`, signed v1+v2+v3 APK) |
+          | **Windows** | \`${EXE}\` | $(fmt_size "$EXE") | Portable x64 \`.exe\` (no installation needed) |
+          | **macOS** | \`${DMG}\` | $(fmt_size "$DMG") | Universal \`.dmg\` (Apple Silicon + Intel) |
+          | **Linux (Portable)** | \`${TAR}\` | $(fmt_size "$TAR") | x86_64 archive (built on Ubuntu 22.04 / glibc 2.35+) |
+          | **Linux (Debian/Ubuntu)** | \`${DEB}\` | $(fmt_size "$DEB") | \`amd64\` package (\`sudo apt install ./${DEB}\`) |
+          | **Checksums** | \`SHA256SUMS.txt\` | $(fmt_size "SHA256SUMS.txt") | SHA-256 verification sums |
+
+          ### Quick Start Notes
+          - **Android**: Install \`${APK}\` directly (portrait \`16x30\` Expert grid, long-press flag, pinch-to-zoom).
+          - **Windows**: Double-click \`${EXE}\` to play immediately.
+          - **macOS**: Open \`${DMG}\` and drag **Minesweeper RS** to **Applications**. Since the app is ad-hoc signed without an Apple Developer certificate, if Gatekeeper blocks first launch, run once in Terminal:
+            \`\`\`bash
+            xattr -cr "/Applications/Minesweeper RS.app"
+            \`\`\`
+          - **Linux**:
+            - Portable: \`tar -xzf ${TAR} && cd minesweeper-rs-${TAG}-linux-x64 && ./minesweeper-rs\`
+            - Debian / Ubuntu / Mint: \`sudo apt install ./${DEB}\`
+
+          ### Highlights
+          - Classic 3D-bevel **Dark**, **OLED** (\`#000000\`), and **Light** themes + reactive Smiley reset button + chunky pixel digits (\`1-8\`)
+          - Desktop: Easy / Medium / Hard (\`30x16\`) / Custom (\`9-40 x 9-24\`), Middle & L+R chording, keyboard shortcuts (\`F2\`/\`R\`/\`Space\`, \`1-3\`, \`T\`, \`Esc\`), persistent Best Times
+          - 6 built-in languages: English, Tiếng Việt, 日本語, 한국어, 简体中文, Español
+          - License: GNU AGPL-3.0
+          EOF
+
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber
+            gh release edit "$RELEASE_TAG" --title "Minesweeper RS $RELEASE_TAG" --notes-file release-notes.md
+          else
+            gh release create "$RELEASE_TAG" release-assets/* \
+              --title "Minesweeper RS $RELEASE_TAG" \
+              --notes-file release-notes.md
+          fi

@@ -1,6 +1,6 @@
 use std::f32::consts::{FRAC_PI_4, TAU};
 
-use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2, pos2, vec2};
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
 
 use super::theme::ThemeMode;
 
@@ -591,6 +591,7 @@ pub fn draw_fit_icon(painter: &Painter, center: Pos2, size: f32, color: Color32)
 }
 
 /// Draws a circular arc progress indicator around a cell during long-press flagging.
+#[cfg(target_os = "android")]
 pub fn draw_progress_ring(
     painter: &Painter,
     center: Pos2,
@@ -610,7 +611,7 @@ pub fn draw_progress_ring(
         .map(|i| {
             let t = i as f32 / steps as f32;
             let a = start_angle + t * sweep;
-            center + Vec2::new(a.cos(), a.sin()) * radius
+            center + egui::Vec2::new(a.cos(), a.sin()) * radius
         })
         .collect();
 

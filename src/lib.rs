@@ -1,4 +1,6 @@
 pub mod game;
+#[cfg(not(target_os = "android"))]
+pub mod storage;
 pub mod ui;
 
 // Prevent MinGW `ld` from falling back to `--export-all-symbols` (which overflows

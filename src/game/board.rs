@@ -393,7 +393,21 @@ mod tests {
 
     #[test]
     fn first_click_is_always_safe_in_3x3_region() {
-        for difficulty in Difficulty::ALL {
+        let cases = [
+            Difficulty::Easy,
+            Difficulty::Medium,
+            Difficulty::Hard,
+            Difficulty::custom(20, 12, 35),
+        ];
+        if cfg!(target_os = "android") {
+            assert_eq!(Difficulty::Hard.cols(), 16);
+            assert_eq!(Difficulty::Hard.rows(), 30);
+        } else {
+            assert_eq!(Difficulty::Hard.cols(), 30);
+            assert_eq!(Difficulty::Hard.rows(), 16);
+        }
+
+        for difficulty in cases {
             for seed in 1..=5 {
                 let mut board = Board::new(difficulty);
                 let mut rng = StdRng::seed_from_u64(seed);
