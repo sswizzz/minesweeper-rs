@@ -488,12 +488,14 @@ jobs:
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" release-assets/* --clobber
-            gh release edit "$RELEASE_TAG" --title "Minesweeper RS $RELEASE_TAG" --notes-file release-notes.md
+          if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber --repo "$GH_REPO"
+            gh release edit "$RELEASE_TAG" --repo "$GH_REPO" --title "Minesweeper RS $RELEASE_TAG" --notes-file release-notes.md
           else
             gh release create "$RELEASE_TAG" release-assets/* \
+              --repo "$GH_REPO" \
               --title "Minesweeper RS $RELEASE_TAG" \
               --notes-file release-notes.md
           fi
