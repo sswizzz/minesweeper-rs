@@ -60,6 +60,8 @@ pub struct Board {
     status: GameStatus,
     flags_placed: usize,
     revealed_safe: usize,
+    mines_placed: bool,
+    replayed: bool,
 }
 
 impl Board {
@@ -77,12 +79,40 @@ impl Board {
             status: GameStatus::Ready,
             flags_placed: 0,
             revealed_safe: 0,
+            mines_placed: false,
+            replayed: false,
         }
     }
 
     /// Resets the board for a new game with the given difficulty.
     pub fn reset(&mut self, difficulty: Difficulty) {
         *self = Self::new(difficulty);
+    }
+
+    /// Returns `true` once mines have been laid out, meaning this exact board can be replayed.
+    pub const fn can_replay(&self) -> bool {
+        self.mines_placed
+    }
+
+    /// Returns `true` if this board is a replay of a previous layout (excluded from Best Times).
+    #[cfg_attr(target_os = "android", allow(dead_code))]
+    pub const fn is_replayed(&self) -> bool {
+        self.replayed
+    }
+
+    /// Restarts the exact same mine layout from scratch (closes all cells, keeps mines & numbers).
+    pub fn restart_same_board(&mut self) -> bool {
+        if !self.mines_placed {
+            return false;
+        }
+        for cell in &mut self.cells {
+            cell.state = CellState::Hidden;
+        }
+        self.status = GameStatus::Ready;
+        self.flags_placed = 0;
+        self.revealed_safe = 0;
+        self.replayed = true;
+        true
     }
 
     pub const fn difficulty(&self) -> Difficulty {
@@ -200,7 +230,10 @@ impl Board {
         }
 
         if self.status == GameStatus::Ready {
-            self.place_mines_avoiding(col, row, rng);
+            if !self.mines_placed {
+                self.place_mines_avoiding(col, row, rng);
+                self.mines_placed = true;
+            }
             self.status = GameStatus::Playing;
         }
 
@@ -597,5 +630,51 @@ mod tests {
         assert_eq!(board.status(), GameStatus::Won);
         assert_eq!(board.cell(1, 1).map(|c| c.state), Some(CellState::Flagged));
         assert_eq!(board.remaining_mines(), 0);
+    }
+
+    #[test]
+    fn restart_same_board_requires_mines_placed() {
+        let mut board = Board::new(Difficulty::Easy);
+        assert!(!board.can_replay());
+        assert!(!board.restart_same_board());
+    }
+
+    #[test]
+    fn restart_same_board_preserves_exact_mines_and_resets_state() {
+        let mut board = Board::new(Difficulty::Easy);
+        let mut rng = StdRng::seed_from_u64(77);
+        board.reveal_with_rng(4, 4, &mut rng);
+        assert!(board.can_replay());
+
+        let original_mines: Vec<bool> = board.cells.iter().map(|c| c.has_mine).collect();
+        let original_counts: Vec<u8> = board.cells.iter().map(|c| c.adjacent_mines).collect();
+
+        // Hit a mine to finish the game.
+        let (mine_c, mine_r) = (0..board.rows())
+            .flat_map(|r| (0..board.cols()).map(move |c| (c, r)))
+            .find(|&(c, r)| board.cell(c, r).is_some_and(|cell| cell.has_mine))
+            .expect("easy board has mines");
+        assert_eq!(board.reveal_with_rng(mine_c, mine_r, &mut rng), RevealOutcome::Lost);
+
+        assert!(board.restart_same_board());
+        assert_eq!(board.status(), GameStatus::Ready);
+        assert!(board.is_replayed());
+        assert_eq!(board.flags_placed(), 0);
+        assert_eq!(board.remaining_mines(), 10);
+        assert!(board.cells.iter().all(|c| c.state == CellState::Hidden));
+        assert_eq!(
+            board.cells.iter().map(|c| c.has_mine).collect::<Vec<_>>(),
+            original_mines
+        );
+        assert_eq!(
+            board.cells.iter().map(|c| c.adjacent_mines).collect::<Vec<_>>(),
+            original_counts
+        );
+
+        // Clicking a known mine immediately detonates (no mine regeneration on replay).
+        assert_eq!(
+            board.reveal_with_rng(mine_c, mine_r, &mut rng),
+            RevealOutcome::Lost
+        );
     }
 }

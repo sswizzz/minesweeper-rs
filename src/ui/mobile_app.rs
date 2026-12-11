@@ -24,6 +24,7 @@ pub struct MinesweeperApp {
     started_at: Option<Instant>,
     finished_elapsed: Option<Duration>,
     chord_hint: Option<((usize, usize), f64)>,
+    banner_dismissed: bool,
 }
 
 impl MinesweeperApp {
@@ -41,6 +42,7 @@ impl MinesweeperApp {
             started_at: None,
             finished_elapsed: None,
             chord_hint: None,
+            banner_dismissed: false,
         }
     }
 
@@ -70,7 +72,17 @@ impl MinesweeperApp {
         self.started_at = None;
         self.finished_elapsed = None;
         self.chord_hint = None;
+        self.banner_dismissed = false;
         self.viewport.request_fit();
+    }
+
+    fn replay_game(&mut self) {
+        if self.board.restart_same_board() {
+            self.started_at = None;
+            self.finished_elapsed = None;
+            self.chord_hint = None;
+            self.banner_dismissed = false;
+        }
     }
 
     fn elapsed_secs(&self) -> u64 {
@@ -581,9 +593,6 @@ impl MinesweeperApp {
                     self.board.status(),
                     GameStatus::Lost { detonated } if detonated == (c, r)
                 );
-                let is_wrong_flag = matches!(self.board.status(), GameStatus::Lost { .. })
-                    && cell.state == CellState::Flagged
-                    && !cell.has_mine;
 
                 match cell.state {
                     CellState::Hidden => {
@@ -608,33 +617,24 @@ impl MinesweeperApp {
                         }
                     }
                     CellState::Flagged => {
-                        let fill = if is_wrong_flag {
-                            palette.cell_wrong_flag
+                        if self.board.is_finished() {
+                            icons::draw_finished_flag_cell(&painter, tile, cell.has_mine, palette);
                         } else {
-                            palette.cell_hidden
-                        };
-                        icons::draw_bevel_rect(
-                            &painter,
-                            tile,
-                            bevel_t,
-                            palette.bevel_light,
-                            palette.bevel_dark,
-                            fill,
-                            true,
-                        );
-                        icons::draw_flag(
-                            &painter,
-                            tile.center(),
-                            tile.width() * 0.56,
-                            palette.flag_pole,
-                            palette.flag_accent,
-                        );
-                        if is_wrong_flag {
-                            icons::draw_wrong_flag_x(
+                            icons::draw_bevel_rect(
+                                &painter,
+                                tile,
+                                bevel_t,
+                                palette.bevel_light,
+                                palette.bevel_dark,
+                                palette.cell_hidden,
+                                true,
+                            );
+                            icons::draw_flag(
                                 &painter,
                                 tile.center(),
-                                tile.width() * 0.65,
-                                palette.loss_accent,
+                                tile.width() * 0.56,
+                                palette.flag_pole,
+                                palette.flag_accent,
                             );
                         }
                     }
@@ -727,6 +727,10 @@ impl MinesweeperApp {
         palette: &ThemePalette,
         s: &Strings,
     ) {
+        if self.banner_dismissed {
+            return;
+        }
+
         let (title, accent) = match self.board.status() {
             GameStatus::Won => {
                 let secs = self.elapsed_secs();
@@ -739,10 +743,10 @@ impl MinesweeperApp {
             _ => return,
         };
 
-        let banner_w = (rect.width() - 24.0).min(340.0);
+        let banner_w = (rect.width() - 20.0).min(360.0);
         let banner_rect = Rect::from_center_size(
-            Pos2::new(rect.center().x, rect.top() + 28.0),
-            vec2(banner_w, 42.0),
+            Pos2::new(rect.center().x, rect.bottom() - 26.0),
+            vec2(banner_w, 40.0),
         );
         icons::draw_bevel_rect(
             ui.painter(),
@@ -756,19 +760,62 @@ impl MinesweeperApp {
 
         let mut banner_ui = ui.new_child(egui::UiBuilder::new().max_rect(banner_rect.shrink(6.0)));
         banner_ui.horizontal(|ui| {
-            ui.add_space(6.0);
-            ui.label(RichText::new(title).size(14.5).color(accent));
+            ui.spacing_mut().item_spacing.x = 5.0;
+            ui.add_space(4.0);
+            ui.label(RichText::new(title).size(13.0).color(accent));
+
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let resp = self.draw_bevel_button(ui, palette, vec2(96.0, 28.0), false, None);
+                ui.spacing_mut().item_spacing.x = 4.0;
+
+                let close_resp = self.draw_bevel_button(ui, palette, vec2(24.0, 28.0), false, None);
                 ui.painter().text(
-                    resp.rect.center(),
+                    close_resp.rect.center(),
                     Align2::CENTER_CENTER,
-                    s.play_again,
-                    FontId::proportional(12.5),
+                    "×",
+                    FontId::proportional(14.0),
+                    palette.text_muted,
+                );
+                if close_resp.clicked() && !self.settings_open {
+                    self.banner_dismissed = true;
+                }
+
+                let new_resp = self.draw_bevel_button(ui, palette, vec2(78.0, 28.0), false, None);
+                icons::draw_new_game_icon(
+                    ui.painter(),
+                    Pos2::new(new_resp.rect.min.x + 11.0, new_resp.rect.center().y),
+                    11.0,
+                    palette.dig_accent,
+                );
+                ui.painter().text(
+                    Pos2::new(new_resp.rect.min.x + 20.0, new_resp.rect.center().y),
+                    Align2::LEFT_CENTER,
+                    s.new_game,
+                    FontId::proportional(11.0),
                     palette.text_primary,
                 );
-                if resp.clicked() && !self.settings_open {
+                if new_resp.clicked() && !self.settings_open {
                     self.reset_game(self.board.difficulty());
+                }
+
+                if self.board.can_replay() {
+                    let replay_resp =
+                        self.draw_bevel_button(ui, palette, vec2(78.0, 28.0), false, None);
+                    icons::draw_replay_icon(
+                        ui.painter(),
+                        Pos2::new(replay_resp.rect.min.x + 11.0, replay_resp.rect.center().y),
+                        12.0,
+                        palette.text_primary,
+                    );
+                    ui.painter().text(
+                        Pos2::new(replay_resp.rect.min.x + 20.0, replay_resp.rect.center().y),
+                        Align2::LEFT_CENTER,
+                        s.replay_board,
+                        FontId::proportional(11.0),
+                        palette.text_primary,
+                    );
+                    if replay_resp.clicked() && !self.settings_open {
+                        self.replay_game();
+                    }
                 }
             });
         });

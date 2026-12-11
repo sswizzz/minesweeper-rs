@@ -26,7 +26,7 @@ impl ThemeMode {
     }
 }
 
-/// Classic 3D-bevel color tokens for Light (Win95) and Dark (Charcoal) themes.
+/// Classic 3D-bevel color tokens for Light (Win7 Silver-Gray), Dark (Charcoal) & OLED themes.
 #[derive(Clone, Copy, Debug)]
 pub struct ThemePalette {
     pub is_dark: bool,
@@ -39,6 +39,7 @@ pub struct ThemePalette {
     pub cell_grid_line: Color32,
     pub cell_mine_exploded: Color32,
     pub cell_wrong_flag: Color32,
+    pub cell_correct_flag: Color32,
     pub led_bg: Color32,
     pub led_off: Color32,
     pub led_on: Color32,
@@ -68,6 +69,7 @@ impl ThemePalette {
             cell_grid_line: Color32::from_rgb(33, 38, 44),
             cell_mine_exploded: Color32::from_rgb(185, 28, 28),
             cell_wrong_flag: Color32::from_rgb(96, 36, 44),
+            cell_correct_flag: Color32::from_rgb(45, 88, 66),
             led_bg: Color32::from_rgb(22, 24, 26),
             led_off: Color32::from_rgb(66, 18, 18),
             led_on: Color32::from_rgb(220, 38, 38),
@@ -106,6 +108,7 @@ impl ThemePalette {
             cell_grid_line: Color32::from_rgb(24, 26, 31),
             cell_mine_exploded: Color32::from_rgb(185, 28, 28),
             cell_wrong_flag: Color32::from_rgb(74, 20, 28),
+            cell_correct_flag: Color32::from_rgb(21, 61, 41),
             led_bg: Color32::BLACK,
             led_off: Color32::from_rgb(43, 6, 6),
             led_on: Color32::from_rgb(255, 42, 42),
@@ -135,15 +138,16 @@ impl ThemePalette {
     pub const fn light() -> Self {
         Self {
             is_dark: false,
-            chassis_bg: Color32::from_rgb(192, 192, 192),
-            surface: Color32::from_rgb(192, 192, 192),
-            bevel_light: Color32::from_rgb(255, 255, 255),
-            bevel_dark: Color32::from_rgb(128, 128, 128),
-            cell_hidden: Color32::from_rgb(192, 192, 192),
-            cell_revealed: Color32::from_rgb(192, 192, 192),
-            cell_grid_line: Color32::from_rgb(128, 128, 128),
-            cell_mine_exploded: Color32::from_rgb(255, 0, 0),
-            cell_wrong_flag: Color32::from_rgb(235, 165, 165),
+            chassis_bg: Color32::from_rgb(164, 172, 181),
+            surface: Color32::from_rgb(179, 186, 195),
+            bevel_light: Color32::from_rgb(213, 219, 226),
+            bevel_dark: Color32::from_rgb(103, 112, 122),
+            cell_hidden: Color32::from_rgb(184, 192, 201),
+            cell_revealed: Color32::from_rgb(168, 176, 186),
+            cell_grid_line: Color32::from_rgb(125, 134, 145),
+            cell_mine_exploded: Color32::from_rgb(215, 38, 38),
+            cell_wrong_flag: Color32::from_rgb(206, 132, 136),
+            cell_correct_flag: Color32::from_rgb(142, 184, 151),
             led_bg: Color32::from_rgb(0, 0, 0),
             led_off: Color32::from_rgb(74, 0, 0),
             led_on: Color32::from_rgb(255, 0, 0),
@@ -153,19 +157,19 @@ impl ThemePalette {
             flag_pole: Color32::from_rgb(0, 0, 0),
             flag_accent: Color32::from_rgb(235, 20, 20),
             text_primary: Color32::from_rgb(20, 24, 31),
-            text_muted: Color32::from_rgb(75, 85, 99),
-            dig_accent: Color32::from_rgb(0, 0, 205),
-            win_accent: Color32::from_rgb(0, 128, 0),
-            loss_accent: Color32::from_rgb(220, 20, 20),
+            text_muted: Color32::from_rgb(76, 84, 96),
+            dig_accent: Color32::from_rgb(0, 42, 212),
+            win_accent: Color32::from_rgb(0, 115, 32),
+            loss_accent: Color32::from_rgb(198, 24, 24),
             number_colors: [
-                Color32::from_rgb(0, 0, 255),     // 1: Blue
-                Color32::from_rgb(0, 128, 0),     // 2: Green
-                Color32::from_rgb(255, 0, 0),     // 3: Red
-                Color32::from_rgb(0, 0, 128),     // 4: Navy
-                Color32::from_rgb(128, 0, 0),     // 5: Maroon
-                Color32::from_rgb(0, 128, 128),   // 6: Teal
-                Color32::from_rgb(0, 0, 0),       // 7: Black
-                Color32::from_rgb(128, 128, 128), // 8: Gray
+                Color32::from_rgb(0, 42, 212),   // 1: Crisp Royal Blue
+                Color32::from_rgb(0, 111, 0),    // 2: Forest Green
+                Color32::from_rgb(198, 24, 24),  // 3: Crimson Red
+                Color32::from_rgb(0, 0, 128),    // 4: Navy
+                Color32::from_rgb(128, 0, 0),    // 5: Maroon
+                Color32::from_rgb(0, 112, 112),  // 6: Deep Teal
+                Color32::from_rgb(20, 24, 31),   // 7: Charcoal Black
+                Color32::from_rgb(75, 85, 99),   // 8: Slate Gray
             ],
         }
     }
@@ -222,5 +226,13 @@ mod tests {
         assert_eq!(oled.chassis_bg, Color32::BLACK);
         assert_eq!(oled.cell_revealed, Color32::BLACK);
         assert_eq!(oled.led_bg, Color32::BLACK);
+    }
+
+    #[test]
+    fn light_palette_uses_calm_gray_separation() {
+        let light = ThemeMode::Light.palette();
+        assert!(!light.is_dark);
+        assert_ne!(light.bevel_light, Color32::WHITE);
+        assert_ne!(light.cell_hidden, light.cell_revealed);
     }
 }

@@ -1,8 +1,8 @@
 use std::f32::consts::{FRAC_PI_4, TAU};
 
-use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2};
 
-use super::theme::ThemeMode;
+use super::theme::{ThemeMode, ThemePalette};
 
 /// Reactive expression for the classic Minesweeper smiley reset button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -587,6 +587,101 @@ pub fn draw_fit_icon(painter: &Painter, center: Pos2, size: f32, color: Color32)
         let p = center + corner;
         painter.line_segment([p, p + dx], stroke);
         painter.line_segment([p, p + dy], stroke);
+    }
+}
+
+/// Draws a counter-clockwise circular arrow icon for replaying the same board.
+pub fn draw_replay_icon(painter: &Painter, center: Pos2, size: f32, color: Color32) {
+    let r = size * 0.36;
+    let stroke_w = (size * 0.13).max(1.6);
+    let stroke = Stroke::new(stroke_w, color);
+
+    // 265-degree arc from ~135° to ~40° (counter-clockwise visual sweep)
+    let start_a = -std::f32::consts::FRAC_PI_4 * 3.0;
+    let sweep = TAU * 0.72;
+    let steps = 18;
+    let points: Vec<Pos2> = (0..=steps)
+        .map(|i| {
+            let t = i as f32 / steps as f32;
+            let a = start_a - t * sweep;
+            center + vec2(a.cos(), a.sin()) * r
+        })
+        .collect();
+    painter.add(Shape::line(points, stroke));
+
+    // Arrowhead at the start of the arc pointing counter-clockwise
+    let tip = center + vec2(start_a.cos(), start_a.sin()) * r;
+    let head = size * 0.22;
+    painter.add(Shape::convex_polygon(
+        vec![
+            tip,
+            tip + vec2(head * 0.95, -head * 0.15),
+            tip + vec2(head * 0.10, head * 0.90),
+        ],
+        color,
+        Stroke::NONE,
+    ));
+}
+
+/// Draws a crisp classic `+` icon for starting a new random game.
+pub fn draw_new_game_icon(painter: &Painter, center: Pos2, size: f32, color: Color32) {
+    let arm = size * 0.34;
+    let stroke = Stroke::new((size * 0.15).max(1.8), color);
+    painter.line_segment([pos2(center.x - arm, center.y), pos2(center.x + arm, center.y)], stroke);
+    painter.line_segment([pos2(center.x, center.y - arm), pos2(center.x, center.y + arm)], stroke);
+}
+
+/// Renders a flagged cell after the match ends, clearly distinguishing true bombs vs false flags.
+pub fn draw_finished_flag_cell(
+    painter: &Painter,
+    tile: Rect,
+    has_mine: bool,
+    palette: &ThemePalette,
+) {
+    let fill = if has_mine {
+        palette.cell_correct_flag
+    } else {
+        palette.cell_wrong_flag
+    };
+    painter.rect_filled(tile, 0.0, fill);
+    painter.rect_stroke(
+        tile,
+        0.0,
+        Stroke::new(1.0, palette.cell_grid_line),
+        StrokeKind::Inside,
+    );
+
+    if has_mine {
+        // Correctly flagged bomb: show the mine clearly plus a mini flag badge at top-right.
+        draw_mine(
+            painter,
+            tile.center() + vec2(-tile.width() * 0.08, tile.height() * 0.08),
+            tile.width() * 0.27,
+            palette.mine_body,
+            fill,
+        );
+        draw_flag(
+            painter,
+            tile.center() + vec2(tile.width() * 0.22, -tile.height() * 0.20),
+            tile.width() * 0.42,
+            palette.flag_pole,
+            palette.flag_accent,
+        );
+    } else {
+        // Wrongly flagged safe cell: flag crossed out with a bold X (no mine underneath).
+        draw_flag(
+            painter,
+            tile.center(),
+            tile.width() * 0.56,
+            palette.flag_pole,
+            palette.flag_accent,
+        );
+        draw_wrong_flag_x(
+            painter,
+            tile.center(),
+            tile.width() * 0.68,
+            palette.loss_accent,
+        );
     }
 }
 
