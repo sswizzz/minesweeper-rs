@@ -15,6 +15,16 @@ use super::icons::{self, SmileyMood};
 use super::theme::{ThemeMode, ThemePalette};
 use super::desktop_viewport::{BoardAction, BoardViewport};
 
+/// Playable quick presets shown inside the Custom board dialog `(cols, rows, mines)`.
+const CUSTOM_PRESETS: [(usize, usize, usize); 6] = [
+    (12, 12, 20),
+    (20, 14, 50),
+    (24, 20, 99),
+    (30, 20, 130),
+    (36, 22, 180),
+    (40, 24, 220),
+];
+
 /// Desktop (Windows, macOS, Linux) Minesweeper application implementing `eframe::App`.
 pub struct MinesweeperApp {
     board: Board,
@@ -25,6 +35,9 @@ pub struct MinesweeperApp {
     custom_cols: usize,
     custom_rows: usize,
     custom_mines: usize,
+    custom_cols_buf: String,
+    custom_rows_buf: String,
+    custom_mines_buf: String,
     started_at: Option<Instant>,
     finished_elapsed: Option<Duration>,
     last_win_new_record: bool,
@@ -46,6 +59,9 @@ impl MinesweeperApp {
             custom_cols: 20,
             custom_rows: 14,
             custom_mines: 45,
+            custom_cols_buf: "20".to_owned(),
+            custom_rows_buf: "14".to_owned(),
+            custom_mines_buf: "45".to_owned(),
             started_at: None,
             finished_elapsed: None,
             last_win_new_record: false,
@@ -385,6 +401,9 @@ impl MinesweeperApp {
             );
             if custom_resp.clicked() && !self.settings_open {
                 self.custom_open = !self.custom_open;
+                if self.custom_open {
+                    self.sync_custom_buffers();
+                }
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -892,6 +911,22 @@ impl MinesweeperApp {
         }
     }
 
+    fn sync_custom_buffers(&mut self) {
+        self.custom_cols_buf = self.custom_cols.to_string();
+        self.custom_rows_buf = self.custom_rows.to_string();
+        self.custom_mines_buf = self.custom_mines.to_string();
+    }
+
+    fn commit_numeric_input(buf: &mut String, value: &mut usize, min: usize, max: usize) {
+        buf.retain(|c| c.is_ascii_digit());
+        if let Ok(parsed) = buf.parse::<usize>() {
+            *value = parsed.clamp(min, max);
+        } else {
+            *value = (*value).clamp(min, max);
+        }
+        *buf = value.to_string();
+    }
+
     fn render_custom_modal(&mut self, ui: &Ui, palette: &ThemePalette, s: &Strings) {
         if !self.custom_open {
             return;
@@ -913,12 +948,13 @@ impl MinesweeperApp {
                 }
             });
 
-        let modal_w = (screen.width() - 32.0).min(300.0);
-        let modal_h = 250.0;
+        let modal_w = (screen.width() - 32.0).min(336.0);
+        let modal_h = 344.0;
         let modal_rect = Rect::from_center_size(screen.center(), vec2(modal_w, modal_h));
 
         let max_mines = (self.custom_cols * self.custom_rows).saturating_sub(9).max(1);
         self.custom_mines = self.custom_mines.clamp(1, max_mines);
+        let enter_pressed = ctx.input(|i| i.key_pressed(Key::Enter));
 
         Area::new(Id::unique("custom_dialog"))
             .order(Order::Tooltip)
@@ -970,12 +1006,104 @@ impl MinesweeperApp {
                             });
                         });
 
-                        ui.add_space(12.0);
+                        ui.add_space(10.0);
+                        ui.label(
+                            RichText::new(s.presets_label)
+                                .size(11.5)
+                                .color(palette.text_muted),
+                        );
+                        ui.add_space(5.0);
+
+                        let grid_w = ui.available_width();
+                        let preset_gap = 6.0;
+                        let preset_w = ((grid_w - preset_gap * 2.0) / 3.0).floor();
+                        let preset_h = 38.0;
+
+                        for row_presets in CUSTOM_PRESETS.chunks(3) {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = preset_gap;
+                                for &(cols, rows, mines) in row_presets {
+                                    let selected = self.custom_cols == cols
+                                        && self.custom_rows == rows
+                                        && self.custom_mines == mines;
+                                    let fill = if selected {
+                                        palette.cell_revealed
+                                    } else {
+                                        palette.surface
+                                    };
+                                    let (pr, presp) = ui.allocate_exact_size(
+                                        vec2(preset_w, preset_h),
+                                        Sense::click(),
+                                    );
+                                    let pressed = selected || presp.is_pointer_button_down_on();
+                                    icons::draw_bevel_rect(
+                                        ui.painter(),
+                                        pr,
+                                        2.0,
+                                        palette.bevel_light,
+                                        palette.bevel_dark,
+                                        fill,
+                                        !pressed,
+                                    );
+
+                                    let top_color = if selected {
+                                        palette.dig_accent
+                                    } else {
+                                        palette.text_primary
+                                    };
+                                    ui.painter().text(
+                                        pos2(pr.center().x, pr.min.y + 12.0),
+                                        Align2::CENTER_CENTER,
+                                        format!("{cols}×{rows}"),
+                                        FontId::proportional(12.0),
+                                        top_color,
+                                    );
+
+                                    let mine_galley = ui.painter().layout_no_wrap(
+                                        mines.to_string(),
+                                        FontId::proportional(10.5),
+                                        palette.text_muted,
+                                    );
+                                    let mine_text_size = mine_galley.size();
+                                    let mine_icon_r = 4.2;
+                                    let pair_w = mine_icon_r * 2.0 + 4.0 + mine_text_size.x;
+                                    let pair_x = pr.center().x - pair_w * 0.5;
+                                    let sub_y = pr.min.y + 27.0;
+                                    icons::draw_mine(
+                                        ui.painter(),
+                                        pos2(pair_x + mine_icon_r, sub_y),
+                                        mine_icon_r,
+                                        palette.mine_body,
+                                        fill,
+                                    );
+                                    ui.painter().galley(
+                                        pos2(
+                                            pair_x + mine_icon_r * 2.0 + 4.0,
+                                            sub_y - mine_text_size.y * 0.5,
+                                        ),
+                                        mine_galley,
+                                        palette.text_muted,
+                                    );
+
+                                    if presp.clicked() {
+                                        self.custom_cols = cols;
+                                        self.custom_rows = rows;
+                                        self.custom_mines = mines;
+                                        self.sync_custom_buffers();
+                                    }
+                                }
+                            });
+                            ui.add_space(preset_gap);
+                        }
+
+                        ui.add_space(6.0);
                         Self::render_stepper_row(
                             ui,
                             palette,
+                            "custom_cols_input",
                             s.cols_label,
                             &mut self.custom_cols,
+                            &mut self.custom_cols_buf,
                             9,
                             40,
                         );
@@ -983,24 +1111,32 @@ impl MinesweeperApp {
                         Self::render_stepper_row(
                             ui,
                             palette,
+                            "custom_rows_input",
                             s.rows_label,
                             &mut self.custom_rows,
+                            &mut self.custom_rows_buf,
                             9,
                             24,
                         );
                         ui.add_space(8.0);
                         let new_max = (self.custom_cols * self.custom_rows).saturating_sub(9).max(1);
-                        self.custom_mines = self.custom_mines.clamp(1, new_max);
+                        if self.custom_mines > new_max {
+                            self.custom_mines = new_max;
+                            self.custom_mines_buf = new_max.to_string();
+                        }
+                        let mines_title = format!("{} (1-{new_max})", s.mines_label);
                         Self::render_stepper_row(
                             ui,
                             palette,
-                            s.mines_label,
+                            "custom_mines_input",
+                            &mines_title,
                             &mut self.custom_mines,
+                            &mut self.custom_mines_buf,
                             1,
                             new_max,
                         );
 
-                        ui.add_space(16.0);
+                        ui.add_space(14.0);
                         let apply_w = ui.available_width();
                         let (r, resp) =
                             ui.allocate_exact_size(vec2(apply_w, 34.0), Sense::click());
@@ -1021,7 +1157,28 @@ impl MinesweeperApp {
                             FontId::proportional(13.5),
                             palette.dig_accent,
                         );
-                        if resp.clicked() {
+                        if resp.clicked() || enter_pressed {
+                            Self::commit_numeric_input(
+                                &mut self.custom_cols_buf,
+                                &mut self.custom_cols,
+                                9,
+                                40,
+                            );
+                            Self::commit_numeric_input(
+                                &mut self.custom_rows_buf,
+                                &mut self.custom_rows,
+                                9,
+                                24,
+                            );
+                            let final_max =
+                                (self.custom_cols * self.custom_rows).saturating_sub(9).max(1);
+                            Self::commit_numeric_input(
+                                &mut self.custom_mines_buf,
+                                &mut self.custom_mines,
+                                1,
+                                final_max,
+                            );
+
                             let diff = Difficulty::custom(
                                 self.custom_cols,
                                 self.custom_rows,
@@ -1035,16 +1192,19 @@ impl MinesweeperApp {
             });
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_stepper_row(
         ui: &mut Ui,
         palette: &ThemePalette,
+        id_salt: &str,
         label: &str,
         value: &mut usize,
+        buf: &mut String,
         min: usize,
         max: usize,
     ) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(label).size(13.0).color(palette.text_primary));
+            ui.label(RichText::new(label).size(12.5).color(palette.text_primary));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
 
@@ -1067,9 +1227,10 @@ impl MinesweeperApp {
                 );
                 if plus_resp.clicked() && *value < max {
                     *value += 1;
+                    *buf = value.to_string();
                 }
 
-                let (val_r, _) = ui.allocate_exact_size(vec2(40.0, 28.0), Sense::hover());
+                let (val_r, _) = ui.allocate_exact_size(vec2(52.0, 28.0), Sense::hover());
                 icons::draw_bevel_rect(
                     ui.painter(),
                     val_r,
@@ -1079,13 +1240,29 @@ impl MinesweeperApp {
                     palette.cell_revealed,
                     false,
                 );
-                ui.painter().text(
-                    val_r.center(),
-                    Align2::CENTER_CENTER,
-                    value.to_string(),
-                    FontId::monospace(13.0),
-                    palette.text_primary,
+                let edit_resp = ui.put(
+                    val_r.shrink2(vec2(3.0, 2.0)),
+                    egui::TextEdit::singleline(buf)
+                        .id(Id::unique(id_salt))
+                        .frame(Frame::NONE)
+                        .margin(Margin::ZERO)
+                        .align(Align2::CENTER_CENTER)
+                        .font(FontId::monospace(13.0))
+                        .text_color(palette.text_primary)
+                        .char_limit(3),
                 );
+                if edit_resp.changed() {
+                    buf.retain(|c| c.is_ascii_digit());
+                    if let Ok(parsed) = buf.parse::<usize>()
+                        && parsed >= min
+                        && parsed <= max
+                    {
+                        *value = parsed;
+                    }
+                }
+                if edit_resp.lost_focus() {
+                    Self::commit_numeric_input(buf, value, min, max);
+                }
 
                 let (minus_r, minus_resp) =
                     ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
@@ -1107,6 +1284,7 @@ impl MinesweeperApp {
                 );
                 if minus_resp.clicked() && *value > min {
                     *value -= 1;
+                    *buf = value.to_string();
                 }
             });
         });
@@ -1367,5 +1545,48 @@ impl eframe::App for MinesweeperApp {
         self.render_board_canvas(ui, &palette, s);
         self.render_custom_modal(ui, &palette, s);
         self.render_settings_modal(ui, &palette, s);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_presets_are_all_within_valid_bounds() {
+        for &(cols, rows, mines) in &CUSTOM_PRESETS {
+            assert!((9..=40).contains(&cols));
+            assert!((9..=24).contains(&rows));
+            let max_mines = (cols * rows).saturating_sub(9).max(1);
+            assert!((1..=max_mines).contains(&mines));
+            assert_eq!(
+                Difficulty::custom(cols, rows, mines),
+                Difficulty::Custom { cols, rows, mines }
+            );
+        }
+    }
+
+    #[test]
+    fn commit_numeric_input_clamps_and_normalizes_text() {
+        let mut val = 20;
+        let mut buf = "2a8".to_owned();
+        MinesweeperApp::commit_numeric_input(&mut buf, &mut val, 9, 40);
+        assert_eq!(val, 28);
+        assert_eq!(buf, "28");
+
+        buf = "999".to_owned();
+        MinesweeperApp::commit_numeric_input(&mut buf, &mut val, 9, 40);
+        assert_eq!(val, 40);
+        assert_eq!(buf, "40");
+
+        buf = "2".to_owned();
+        MinesweeperApp::commit_numeric_input(&mut buf, &mut val, 9, 40);
+        assert_eq!(val, 9);
+        assert_eq!(buf, "9");
+
+        buf = String::new();
+        MinesweeperApp::commit_numeric_input(&mut buf, &mut val, 9, 40);
+        assert_eq!(val, 9);
+        assert_eq!(buf, "9");
     }
 }
