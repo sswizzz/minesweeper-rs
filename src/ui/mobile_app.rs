@@ -227,13 +227,20 @@ impl MinesweeperApp {
     fn render_utility_bar(&mut self, ui: &mut Ui, palette: &ThemePalette, s: &Strings) {
         let current = self.board.difficulty();
         let show_fit = self.viewport.zoom > 1.02;
+        let show_replay = self.board.can_replay();
 
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let icon_btn_size = 32.0;
-            let right_count = if show_fit { 3.0 } else { 2.0 };
+            let mut right_count = 2.0;
+            if show_fit {
+                right_count += 1.0;
+            }
+            if show_replay {
+                right_count += 1.0;
+            }
             let right_reserved = icon_btn_size * right_count + 4.0 * right_count + 4.0;
-            let tab_w = ((ui.available_width() - right_reserved - 8.0) / 3.0).max(52.0);
+            let tab_w = ((ui.available_width() - right_reserved - 8.0) / 3.0).max(46.0);
 
             for diff in Difficulty::PRESETS {
                 let selected = diff == current;
@@ -321,6 +328,28 @@ impl MinesweeperApp {
                     );
                     if fit_resp.on_hover_text(s.tooltip_fit).clicked() && !self.settings_open {
                         self.viewport.request_fit();
+                    }
+                }
+
+                // Compact Replay same board button
+                if show_replay {
+                    let replay_resp = self.draw_bevel_button(
+                        ui,
+                        palette,
+                        Vec2::splat(icon_btn_size),
+                        false,
+                        None,
+                    );
+                    icons::draw_replay_icon(
+                        ui.painter(),
+                        replay_resp.rect.center(),
+                        16.0,
+                        palette.text_primary,
+                    );
+                    if replay_resp.on_hover_text(s.tooltip_replay_board).clicked()
+                        && !self.settings_open
+                    {
+                        self.replay_game();
                     }
                 }
             });
@@ -541,7 +570,7 @@ impl MinesweeperApp {
 
                 self.paint_board(ui, rect, palette, now);
 
-                if self.board.is_finished() {
+                if self.board.status() == GameStatus::Won {
                     self.render_status_banner(ui, rect, palette, s);
                 } else if self.board.status() == GameStatus::Ready {
                     self.render_ready_hint(ui, rect, palette, s);
@@ -727,98 +756,46 @@ impl MinesweeperApp {
         palette: &ThemePalette,
         s: &Strings,
     ) {
-        if self.banner_dismissed {
+        if self.banner_dismissed || self.board.status() != GameStatus::Won {
             return;
         }
 
-        let (title, accent) = match self.board.status() {
-            GameStatus::Won => {
-                let secs = self.elapsed_secs();
-                (
-                    format!("{}  {:02}:{:02}", s.you_win, secs / 60, secs % 60),
-                    palette.win_accent,
-                )
-            }
-            GameStatus::Lost { .. } => (s.game_over.to_string(), palette.loss_accent),
-            _ => return,
-        };
+        let secs = self.elapsed_secs();
+        let title = format!("{}  {:02}:{:02}", s.you_win, secs / 60, secs % 60);
 
-        let banner_w = (rect.width() - 20.0).min(360.0);
+        let banner_w = (rect.width() - 24.0).min(340.0);
         let banner_rect = Rect::from_center_size(
-            Pos2::new(rect.center().x, rect.bottom() - 26.0),
-            vec2(banner_w, 40.0),
+            Pos2::new(rect.center().x, rect.bottom() - 24.0),
+            vec2(banner_w, 30.0),
         );
         icons::draw_bevel_rect(
             ui.painter(),
             banner_rect,
-            2.5,
+            2.0,
             palette.bevel_light,
             palette.bevel_dark,
             palette.surface,
             true,
         );
 
-        let mut banner_ui = ui.new_child(egui::UiBuilder::new().max_rect(banner_rect.shrink(6.0)));
-        banner_ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 5.0;
-            ui.add_space(4.0);
-            ui.label(RichText::new(title).size(13.0).color(accent));
-
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-
-                let close_resp = self.draw_bevel_button(ui, palette, vec2(24.0, 28.0), false, None);
-                ui.painter().text(
-                    close_resp.rect.center(),
-                    Align2::CENTER_CENTER,
-                    "×",
-                    FontId::proportional(14.0),
-                    palette.text_muted,
-                );
-                if close_resp.clicked() && !self.settings_open {
-                    self.banner_dismissed = true;
-                }
-
-                let new_resp = self.draw_bevel_button(ui, palette, vec2(78.0, 28.0), false, None);
-                icons::draw_new_game_icon(
-                    ui.painter(),
-                    Pos2::new(new_resp.rect.min.x + 11.0, new_resp.rect.center().y),
-                    11.0,
-                    palette.dig_accent,
-                );
-                ui.painter().text(
-                    Pos2::new(new_resp.rect.min.x + 20.0, new_resp.rect.center().y),
-                    Align2::LEFT_CENTER,
-                    s.new_game,
-                    FontId::proportional(11.0),
-                    palette.text_primary,
-                );
-                if new_resp.clicked() && !self.settings_open {
-                    self.reset_game(self.board.difficulty());
-                }
-
-                if self.board.can_replay() {
-                    let replay_resp =
-                        self.draw_bevel_button(ui, palette, vec2(78.0, 28.0), false, None);
-                    icons::draw_replay_icon(
-                        ui.painter(),
-                        Pos2::new(replay_resp.rect.min.x + 11.0, replay_resp.rect.center().y),
-                        12.0,
-                        palette.text_primary,
-                    );
-                    ui.painter().text(
-                        Pos2::new(replay_resp.rect.min.x + 20.0, replay_resp.rect.center().y),
-                        Align2::LEFT_CENTER,
-                        s.replay_board,
-                        FontId::proportional(11.0),
-                        palette.text_primary,
-                    );
-                    if replay_resp.clicked() && !self.settings_open {
-                        self.replay_game();
-                    }
-                }
-            });
-        });
+        let dismiss_resp = ui.interact(banner_rect, Id::unique("result_banner"), Sense::click());
+        ui.painter().text(
+            Pos2::new(banner_rect.min.x + 12.0, banner_rect.center().y),
+            Align2::LEFT_CENTER,
+            title,
+            FontId::proportional(13.0),
+            palette.win_accent,
+        );
+        ui.painter().text(
+            Pos2::new(banner_rect.max.x - 12.0, banner_rect.center().y),
+            Align2::RIGHT_CENTER,
+            "×",
+            FontId::proportional(14.0),
+            palette.text_muted,
+        );
+        if dismiss_resp.clicked() && !self.settings_open {
+            self.banner_dismissed = true;
+        }
     }
 
     fn render_settings_modal(&mut self, ui: &Ui, palette: &ThemePalette, s: &Strings) {

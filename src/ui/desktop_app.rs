@@ -166,7 +166,7 @@ impl MinesweeperApp {
             if self.any_modal_open() {
                 self.settings_open = false;
                 self.custom_open = false;
-            } else if self.board.is_finished() {
+            } else if self.board.status() == GameStatus::Won {
                 self.banner_dismissed = true;
             }
             return;
@@ -519,26 +519,40 @@ impl MinesweeperApp {
             palette.led_on,
         );
 
-        // Center cluster: [Replay] [Smiley] [New]
+        // Center cluster: [Replay] hugging the left of centered [Smiley] at matching height (38px)
         let smiley_rect = Rect::from_center_size(inner.center(), smiley_size);
-        let side_gap = 6.0;
-        let avail_side =
-            ((time_led_rect.min.x - mine_led_rect.max.x - smiley_size.x - side_gap * 4.0) * 0.5)
-                .max(32.0);
-        let show_label = avail_side >= 68.0;
-        let side_btn_size = vec2(
-            if show_label { avail_side.min(96.0) } else { 34.0 },
-            34.0,
-        );
-
-        // Left of smiley: Replay same board button
         let can_replay = self.board.can_replay();
+        let replay_fg = if can_replay {
+            palette.text_primary
+        } else {
+            palette.text_muted
+        };
+        let side_gap = 6.0;
+        let max_replay_w =
+            (smiley_rect.min.x - mine_led_rect.max.x - side_gap * 2.0 - 4.0).max(smiley_size.x);
+        let icon_size = 14.0;
+        let icon_gap = 6.0;
+        let pad_x = 10.0;
+        let label_galley = ui.painter().layout_no_wrap(
+            s.replay_board.to_owned(),
+            FontId::proportional(12.0),
+            replay_fg,
+        );
+        let label_size = label_galley.size();
+        let content_w = icon_size + icon_gap + label_size.x;
+        let show_label = (content_w + pad_x * 2.0) <= max_replay_w;
+        let replay_w = if show_label {
+            (content_w + pad_x * 2.0).ceil()
+        } else {
+            smiley_size.x
+        };
+
         let replay_rect = Rect::from_center_size(
             Pos2::new(
-                smiley_rect.min.x - side_gap - side_btn_size.x * 0.5,
+                smiley_rect.min.x - side_gap - replay_w * 0.5,
                 inner.center().y,
             ),
-            side_btn_size,
+            vec2(replay_w, smiley_size.y),
         );
         let replay_resp = ui.interact(
             replay_rect,
@@ -554,34 +568,31 @@ impl MinesweeperApp {
         icons::draw_bevel_rect(
             ui.painter(),
             replay_rect,
-            2.5,
+            3.0,
             palette.bevel_light,
             palette.bevel_dark,
             palette.surface,
             !replay_down,
         );
-        let replay_fg = if can_replay {
-            palette.text_primary
-        } else {
-            palette.text_muted
-        };
         let replay_shift = if replay_down {
             vec2(1.0, 1.0)
         } else {
             Vec2::ZERO
         };
         if show_label {
+            let start_x = replay_rect.center().x - content_w * 0.5;
             icons::draw_replay_icon(
                 ui.painter(),
-                pos2(replay_rect.min.x + 13.0, replay_rect.center().y) + replay_shift,
-                14.0,
+                pos2(start_x + icon_size * 0.5, replay_rect.center().y) + replay_shift,
+                icon_size,
                 replay_fg,
             );
-            ui.painter().text(
-                pos2(replay_rect.min.x + 24.0, replay_rect.center().y) + replay_shift,
-                Align2::LEFT_CENTER,
-                s.replay_board,
-                FontId::proportional(11.5),
+            ui.painter().galley(
+                pos2(
+                    start_x + icon_size + icon_gap,
+                    replay_rect.center().y - label_size.y * 0.5,
+                ) + replay_shift,
+                label_galley,
                 replay_fg,
             );
         } else {
@@ -624,52 +635,6 @@ impl MinesweeperApp {
         if smiley_resp.on_hover_text(s.tooltip_new_game).clicked() && !self.any_modal_open() {
             self.reset_game(self.board.difficulty(), Some(ui.ctx()));
         }
-
-        // Right of smiley: New random board button
-        let new_rect = Rect::from_center_size(
-            Pos2::new(
-                smiley_rect.max.x + side_gap + side_btn_size.x * 0.5,
-                inner.center().y,
-            ),
-            side_btn_size,
-        );
-        let new_resp = ui.interact(new_rect, Id::unique("btn_new_board"), Sense::click());
-        let new_down = !self.any_modal_open() && new_resp.is_pointer_button_down_on();
-        icons::draw_bevel_rect(
-            ui.painter(),
-            new_rect,
-            2.5,
-            palette.bevel_light,
-            palette.bevel_dark,
-            palette.surface,
-            !new_down,
-        );
-        let new_shift = if new_down { vec2(1.0, 1.0) } else { Vec2::ZERO };
-        if show_label {
-            icons::draw_new_game_icon(
-                ui.painter(),
-                pos2(new_rect.min.x + 13.0, new_rect.center().y) + new_shift,
-                13.0,
-                palette.dig_accent,
-            );
-            ui.painter().text(
-                pos2(new_rect.min.x + 24.0, new_rect.center().y) + new_shift,
-                Align2::LEFT_CENTER,
-                s.new_game,
-                FontId::proportional(11.5),
-                palette.text_primary,
-            );
-        } else {
-            icons::draw_new_game_icon(
-                ui.painter(),
-                new_rect.center() + new_shift,
-                16.0,
-                palette.dig_accent,
-            );
-        }
-        if new_resp.on_hover_text(s.tooltip_new_game_btn).clicked() && !self.any_modal_open() {
-            self.reset_game(self.board.difficulty(), Some(ui.ctx()));
-        }
     }
 
     fn render_board_canvas(&mut self, ui: &mut Ui, palette: &ThemePalette, s: &Strings) {
@@ -701,7 +666,7 @@ impl MinesweeperApp {
 
                 self.paint_board(ui, rect, palette);
 
-                if self.board.is_finished() {
+                if self.board.status() == GameStatus::Won {
                     self.render_status_banner(ui, rect, palette, s);
                 } else if self.board.status() == GameStatus::Ready {
                     self.render_ready_hint(ui, rect, palette, s);
@@ -879,26 +844,18 @@ impl MinesweeperApp {
         palette: &ThemePalette,
         s: &Strings,
     ) {
-        if self.banner_dismissed {
+        if self.banner_dismissed || self.board.status() != GameStatus::Won {
             return;
         }
 
-        let (title, accent) = match self.board.status() {
-            GameStatus::Won => {
-                let secs = self.elapsed_secs();
-                let record_suffix = if self.last_win_new_record {
-                    format!("  •  {}", s.new_record)
-                } else {
-                    String::new()
-                };
-                (
-                    format!("{}  {:02}:{:02}{record_suffix}", s.you_win, secs / 60, secs % 60),
-                    palette.win_accent,
-                )
-            }
-            GameStatus::Lost { .. } => (s.game_over.to_string(), palette.loss_accent),
-            _ => return,
+        let secs = self.elapsed_secs();
+        let record_suffix = if self.last_win_new_record {
+            format!("  •  {}", s.new_record)
+        } else {
+            String::new()
         };
+        let title = format!("{}  {:02}:{:02}{record_suffix}", s.you_win, secs / 60, secs % 60);
+        let accent = palette.win_accent;
 
         let banner_w = (rect.width() - 24.0).min(340.0);
         let banner_rect = Rect::from_center_size(

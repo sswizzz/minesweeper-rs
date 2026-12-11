@@ -623,14 +623,6 @@ pub fn draw_replay_icon(painter: &Painter, center: Pos2, size: f32, color: Color
     ));
 }
 
-/// Draws a crisp classic `+` icon for starting a new random game.
-pub fn draw_new_game_icon(painter: &Painter, center: Pos2, size: f32, color: Color32) {
-    let arm = size * 0.34;
-    let stroke = Stroke::new((size * 0.15).max(1.8), color);
-    painter.line_segment([pos2(center.x - arm, center.y), pos2(center.x + arm, center.y)], stroke);
-    painter.line_segment([pos2(center.x, center.y - arm), pos2(center.x, center.y + arm)], stroke);
-}
-
 /// Renders a flagged cell after the match ends, clearly distinguishing true bombs vs false flags.
 pub fn draw_finished_flag_cell(
     painter: &Painter,
