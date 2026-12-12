@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 
 use egui::{
     Align, Align2, Area, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Id, Key,
-    Layout, Margin, Order, Panel, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
-    ViewportCommand, pos2, vec2,
+    Layout, Margin, Order, Panel, Pos2, Rect, RichText, ScrollArea, Sense, Shape, Stroke,
+    StrokeKind, Ui, Vec2, ViewportCommand, pos2, vec2,
 };
 
 use crate::game::{Board, CellState, Difficulty, GameStatus, RevealOutcome};
@@ -949,8 +949,8 @@ impl MinesweeperApp {
             });
 
         let modal_w = (screen.width() - 32.0).min(336.0);
-        let modal_h = 344.0;
-        let modal_rect = Rect::from_center_size(screen.center(), vec2(modal_w, modal_h));
+        let inner_w = (modal_w - 32.0).max(200.0);
+        let max_scroll_h = (screen.height() - 56.0).max(160.0);
 
         let max_mines = (self.custom_cols * self.custom_rows).saturating_sub(9).max(1);
         self.custom_mines = self.custom_mines.clamp(1, max_mines);
@@ -958,237 +958,252 @@ impl MinesweeperApp {
 
         Area::new(Id::unique("custom_dialog"))
             .order(Order::Tooltip)
-            .fixed_pos(modal_rect.min)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.set_min_size(modal_rect.size());
-                ui.set_max_size(modal_rect.size());
+                let bg_idx = ui.painter().add(Shape::Noop);
+                let frame_resp = Frame::NONE.inner_margin(Margin::same(16)).show(ui, |ui| {
+                    ui.set_width(inner_w);
+                    ScrollArea::vertical()
+                        .max_height(max_scroll_h)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.set_width(inner_w);
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(s.custom)
+                                            .size(16.5)
+                                            .color(palette.text_primary),
+                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        let (close_rect, close_resp) = ui.allocate_exact_size(
+                                            Vec2::splat(28.0),
+                                            Sense::click(),
+                                        );
+                                        let down = close_resp.is_pointer_button_down_on();
+                                        icons::draw_bevel_rect(
+                                            ui.painter(),
+                                            close_rect,
+                                            2.0,
+                                            palette.bevel_light,
+                                            palette.bevel_dark,
+                                            palette.surface,
+                                            !down,
+                                        );
+                                        icons::draw_close_icon(
+                                            ui.painter(),
+                                            close_rect.center(),
+                                            14.0,
+                                            palette.text_primary,
+                                        );
+                                        if close_resp.on_hover_text(s.close).clicked() {
+                                            self.custom_open = false;
+                                        }
+                                    });
+                                });
 
-                icons::draw_bevel_rect(
-                    ui.painter(),
-                    modal_rect,
-                    3.0,
-                    palette.bevel_light,
-                    palette.bevel_dark,
-                    palette.chassis_bg,
-                    true,
-                );
+                                ui.add_space(12.0);
+                                ui.label(
+                                    RichText::new(s.presets_label)
+                                        .size(11.5)
+                                        .color(palette.text_muted),
+                                );
+                                ui.add_space(6.0);
 
-                Frame::NONE.inner_margin(Margin::same(16)).show(ui, |ui| {
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(s.custom)
-                                    .size(16.5)
-                                    .color(palette.text_primary),
-                            );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let (close_rect, close_resp) =
-                                    ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                                let down = close_resp.is_pointer_button_down_on();
+                                let preset_gap = 6.0;
+                                let preset_w = ((inner_w - preset_gap * 2.0) / 3.0).floor();
+                                let preset_h = 38.0;
+                                let preset_rows: Vec<_> = CUSTOM_PRESETS.chunks(3).collect();
+                                let preset_row_count = preset_rows.len();
+
+                                for (row_idx, row_presets) in preset_rows.into_iter().enumerate() {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = preset_gap;
+                                        for &(cols, rows, mines) in row_presets {
+                                            let selected = self.custom_cols == cols
+                                                && self.custom_rows == rows
+                                                && self.custom_mines == mines;
+                                            let fill = if selected {
+                                                palette.cell_revealed
+                                            } else {
+                                                palette.surface
+                                            };
+                                            let (pr, presp) = ui.allocate_exact_size(
+                                                vec2(preset_w, preset_h),
+                                                Sense::click(),
+                                            );
+                                            let pressed =
+                                                selected || presp.is_pointer_button_down_on();
+                                            icons::draw_bevel_rect(
+                                                ui.painter(),
+                                                pr,
+                                                2.0,
+                                                palette.bevel_light,
+                                                palette.bevel_dark,
+                                                fill,
+                                                !pressed,
+                                            );
+
+                                            let top_color = if selected {
+                                                palette.dig_accent
+                                            } else {
+                                                palette.text_primary
+                                            };
+                                            ui.painter().text(
+                                                pos2(pr.center().x, pr.min.y + 12.0),
+                                                Align2::CENTER_CENTER,
+                                                format!("{cols}×{rows}"),
+                                                FontId::proportional(12.0),
+                                                top_color,
+                                            );
+
+                                            let mine_galley = ui.painter().layout_no_wrap(
+                                                mines.to_string(),
+                                                FontId::proportional(10.5),
+                                                palette.text_muted,
+                                            );
+                                            let mine_text_size = mine_galley.size();
+                                            let mine_icon_r = 4.2;
+                                            let pair_w =
+                                                mine_icon_r * 2.0 + 4.0 + mine_text_size.x;
+                                            let pair_x = pr.center().x - pair_w * 0.5;
+                                            let sub_y = pr.min.y + 27.0;
+                                            icons::draw_mine(
+                                                ui.painter(),
+                                                pos2(pair_x + mine_icon_r, sub_y),
+                                                mine_icon_r,
+                                                palette.mine_body,
+                                                fill,
+                                            );
+                                            ui.painter().galley(
+                                                pos2(
+                                                    pair_x + mine_icon_r * 2.0 + 4.0,
+                                                    sub_y - mine_text_size.y * 0.5,
+                                                ),
+                                                mine_galley,
+                                                palette.text_muted,
+                                            );
+
+                                            if presp.clicked() {
+                                                self.custom_cols = cols;
+                                                self.custom_rows = rows;
+                                                self.custom_mines = mines;
+                                                self.sync_custom_buffers();
+                                            }
+                                        }
+                                    });
+                                    if row_idx + 1 < preset_row_count {
+                                        ui.add_space(preset_gap);
+                                    }
+                                }
+
+                                ui.add_space(12.0);
+                                Self::render_stepper_row(
+                                    ui,
+                                    palette,
+                                    "custom_cols_input",
+                                    s.cols_label,
+                                    &mut self.custom_cols,
+                                    &mut self.custom_cols_buf,
+                                    9,
+                                    40,
+                                );
+                                ui.add_space(8.0);
+                                Self::render_stepper_row(
+                                    ui,
+                                    palette,
+                                    "custom_rows_input",
+                                    s.rows_label,
+                                    &mut self.custom_rows,
+                                    &mut self.custom_rows_buf,
+                                    9,
+                                    24,
+                                );
+                                ui.add_space(8.0);
+                                let new_max =
+                                    (self.custom_cols * self.custom_rows).saturating_sub(9).max(1);
+                                if self.custom_mines > new_max {
+                                    self.custom_mines = new_max;
+                                    self.custom_mines_buf = new_max.to_string();
+                                }
+                                let mines_title = format!("{} (1-{new_max})", s.mines_label);
+                                Self::render_stepper_row(
+                                    ui,
+                                    palette,
+                                    "custom_mines_input",
+                                    &mines_title,
+                                    &mut self.custom_mines,
+                                    &mut self.custom_mines_buf,
+                                    1,
+                                    new_max,
+                                );
+
+                                ui.add_space(14.0);
+                                let (r, resp) =
+                                    ui.allocate_exact_size(vec2(inner_w, 34.0), Sense::click());
+                                let down = resp.is_pointer_button_down_on();
                                 icons::draw_bevel_rect(
                                     ui.painter(),
-                                    close_rect,
-                                    2.0,
+                                    r,
+                                    2.5,
                                     palette.bevel_light,
                                     palette.bevel_dark,
                                     palette.surface,
                                     !down,
                                 );
-                                icons::draw_close_icon(
-                                    ui.painter(),
-                                    close_rect.center(),
-                                    14.0,
-                                    palette.text_primary,
+                                ui.painter().text(
+                                    r.center(),
+                                    Align2::CENTER_CENTER,
+                                    s.apply,
+                                    FontId::proportional(13.5),
+                                    palette.dig_accent,
                                 );
-                                if close_resp.on_hover_text(s.close).clicked() {
+                                if resp.clicked() || enter_pressed {
+                                    Self::commit_numeric_input(
+                                        &mut self.custom_cols_buf,
+                                        &mut self.custom_cols,
+                                        9,
+                                        40,
+                                    );
+                                    Self::commit_numeric_input(
+                                        &mut self.custom_rows_buf,
+                                        &mut self.custom_rows,
+                                        9,
+                                        24,
+                                    );
+                                    let final_max = (self.custom_cols * self.custom_rows)
+                                        .saturating_sub(9)
+                                        .max(1);
+                                    Self::commit_numeric_input(
+                                        &mut self.custom_mines_buf,
+                                        &mut self.custom_mines,
+                                        1,
+                                        final_max,
+                                    );
+
+                                    let diff = Difficulty::custom(
+                                        self.custom_cols,
+                                        self.custom_rows,
+                                        self.custom_mines,
+                                    );
                                     self.custom_open = false;
+                                    self.reset_game(diff, Some(ctx));
                                 }
                             });
                         });
-
-                        ui.add_space(10.0);
-                        ui.label(
-                            RichText::new(s.presets_label)
-                                .size(11.5)
-                                .color(palette.text_muted),
-                        );
-                        ui.add_space(5.0);
-
-                        let grid_w = ui.available_width();
-                        let preset_gap = 6.0;
-                        let preset_w = ((grid_w - preset_gap * 2.0) / 3.0).floor();
-                        let preset_h = 38.0;
-
-                        for row_presets in CUSTOM_PRESETS.chunks(3) {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = preset_gap;
-                                for &(cols, rows, mines) in row_presets {
-                                    let selected = self.custom_cols == cols
-                                        && self.custom_rows == rows
-                                        && self.custom_mines == mines;
-                                    let fill = if selected {
-                                        palette.cell_revealed
-                                    } else {
-                                        palette.surface
-                                    };
-                                    let (pr, presp) = ui.allocate_exact_size(
-                                        vec2(preset_w, preset_h),
-                                        Sense::click(),
-                                    );
-                                    let pressed = selected || presp.is_pointer_button_down_on();
-                                    icons::draw_bevel_rect(
-                                        ui.painter(),
-                                        pr,
-                                        2.0,
-                                        palette.bevel_light,
-                                        palette.bevel_dark,
-                                        fill,
-                                        !pressed,
-                                    );
-
-                                    let top_color = if selected {
-                                        palette.dig_accent
-                                    } else {
-                                        palette.text_primary
-                                    };
-                                    ui.painter().text(
-                                        pos2(pr.center().x, pr.min.y + 12.0),
-                                        Align2::CENTER_CENTER,
-                                        format!("{cols}×{rows}"),
-                                        FontId::proportional(12.0),
-                                        top_color,
-                                    );
-
-                                    let mine_galley = ui.painter().layout_no_wrap(
-                                        mines.to_string(),
-                                        FontId::proportional(10.5),
-                                        palette.text_muted,
-                                    );
-                                    let mine_text_size = mine_galley.size();
-                                    let mine_icon_r = 4.2;
-                                    let pair_w = mine_icon_r * 2.0 + 4.0 + mine_text_size.x;
-                                    let pair_x = pr.center().x - pair_w * 0.5;
-                                    let sub_y = pr.min.y + 27.0;
-                                    icons::draw_mine(
-                                        ui.painter(),
-                                        pos2(pair_x + mine_icon_r, sub_y),
-                                        mine_icon_r,
-                                        palette.mine_body,
-                                        fill,
-                                    );
-                                    ui.painter().galley(
-                                        pos2(
-                                            pair_x + mine_icon_r * 2.0 + 4.0,
-                                            sub_y - mine_text_size.y * 0.5,
-                                        ),
-                                        mine_galley,
-                                        palette.text_muted,
-                                    );
-
-                                    if presp.clicked() {
-                                        self.custom_cols = cols;
-                                        self.custom_rows = rows;
-                                        self.custom_mines = mines;
-                                        self.sync_custom_buffers();
-                                    }
-                                }
-                            });
-                            ui.add_space(preset_gap);
-                        }
-
-                        ui.add_space(6.0);
-                        Self::render_stepper_row(
-                            ui,
-                            palette,
-                            "custom_cols_input",
-                            s.cols_label,
-                            &mut self.custom_cols,
-                            &mut self.custom_cols_buf,
-                            9,
-                            40,
-                        );
-                        ui.add_space(8.0);
-                        Self::render_stepper_row(
-                            ui,
-                            palette,
-                            "custom_rows_input",
-                            s.rows_label,
-                            &mut self.custom_rows,
-                            &mut self.custom_rows_buf,
-                            9,
-                            24,
-                        );
-                        ui.add_space(8.0);
-                        let new_max = (self.custom_cols * self.custom_rows).saturating_sub(9).max(1);
-                        if self.custom_mines > new_max {
-                            self.custom_mines = new_max;
-                            self.custom_mines_buf = new_max.to_string();
-                        }
-                        let mines_title = format!("{} (1-{new_max})", s.mines_label);
-                        Self::render_stepper_row(
-                            ui,
-                            palette,
-                            "custom_mines_input",
-                            &mines_title,
-                            &mut self.custom_mines,
-                            &mut self.custom_mines_buf,
-                            1,
-                            new_max,
-                        );
-
-                        ui.add_space(14.0);
-                        let apply_w = ui.available_width();
-                        let (r, resp) =
-                            ui.allocate_exact_size(vec2(apply_w, 34.0), Sense::click());
-                        let down = resp.is_pointer_button_down_on();
-                        icons::draw_bevel_rect(
-                            ui.painter(),
-                            r,
-                            2.5,
-                            palette.bevel_light,
-                            palette.bevel_dark,
-                            palette.surface,
-                            !down,
-                        );
-                        ui.painter().text(
-                            r.center(),
-                            Align2::CENTER_CENTER,
-                            s.apply,
-                            FontId::proportional(13.5),
-                            palette.dig_accent,
-                        );
-                        if resp.clicked() || enter_pressed {
-                            Self::commit_numeric_input(
-                                &mut self.custom_cols_buf,
-                                &mut self.custom_cols,
-                                9,
-                                40,
-                            );
-                            Self::commit_numeric_input(
-                                &mut self.custom_rows_buf,
-                                &mut self.custom_rows,
-                                9,
-                                24,
-                            );
-                            let final_max =
-                                (self.custom_cols * self.custom_rows).saturating_sub(9).max(1);
-                            Self::commit_numeric_input(
-                                &mut self.custom_mines_buf,
-                                &mut self.custom_mines,
-                                1,
-                                final_max,
-                            );
-
-                            let diff = Difficulty::custom(
-                                self.custom_cols,
-                                self.custom_rows,
-                                self.custom_mines,
-                            );
-                            self.custom_open = false;
-                            self.reset_game(diff, Some(ctx));
-                        }
-                    });
                 });
+                ui.painter().set(
+                    bg_idx,
+                    icons::bevel_rect_shape(
+                        frame_resp.response.rect,
+                        3.0,
+                        palette.bevel_light,
+                        palette.bevel_dark,
+                        palette.chassis_bg,
+                        true,
+                    ),
+                );
             });
     }
 
@@ -1311,213 +1326,231 @@ impl MinesweeperApp {
                 }
             });
 
-        let modal_w = (screen.width() - 28.0).min(340.0);
-        let modal_h = 395.0;
-        let modal_rect = Rect::from_center_size(screen.center(), vec2(modal_w, modal_h));
+        let modal_w = (screen.width() - 28.0).min(360.0);
+        let inner_w = (modal_w - 32.0).max(200.0);
+        let max_scroll_h = (screen.height() - 56.0).max(160.0);
 
         Area::new(Id::unique("settings_dialog"))
             .order(Order::Tooltip)
-            .fixed_pos(modal_rect.min)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.set_min_size(modal_rect.size());
-                ui.set_max_size(modal_rect.size());
-
-                icons::draw_bevel_rect(
-                    ui.painter(),
-                    modal_rect,
-                    3.0,
-                    palette.bevel_light,
-                    palette.bevel_dark,
-                    palette.chassis_bg,
-                    true,
-                );
-
-                Frame::NONE.inner_margin(Margin::same(16)).show(ui, |ui| {
-                    ui.vertical(|ui| {
-                        // Header row
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(s.settings_title)
-                                    .size(16.5)
-                                    .color(palette.text_primary),
-                            );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let (close_rect, close_resp) =
-                                    ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                                let down = close_resp.is_pointer_button_down_on();
-                                icons::draw_bevel_rect(
-                                    ui.painter(),
-                                    close_rect,
-                                    2.0,
-                                    palette.bevel_light,
-                                    palette.bevel_dark,
-                                    palette.surface,
-                                    !down,
-                                );
-                                icons::draw_close_icon(
-                                    ui.painter(),
-                                    close_rect.center(),
-                                    14.0,
-                                    palette.text_primary,
-                                );
-                                if close_resp.on_hover_text(s.close).clicked() {
-                                    self.settings_open = false;
-                                }
-                            });
-                        });
-
-                        ui.add_space(10.0);
-
-                        // Theme section (Dark | OLED | Light)
-                        ui.label(
-                            RichText::new(s.theme_label)
-                                .size(12.5)
-                                .color(palette.text_muted),
-                        );
-                        ui.add_space(5.0);
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            let btn_w = ((ui.available_width() - 12.0) / 3.0).max(60.0);
-                            for (mode, label) in [
-                                (ThemeMode::Dark, s.theme_dark),
-                                (ThemeMode::Oled, s.theme_oled),
-                                (ThemeMode::Light, s.theme_light),
-                            ] {
-                                let selected = self.settings.theme == mode;
-                                let (r, resp) =
-                                    ui.allocate_exact_size(vec2(btn_w, 34.0), Sense::click());
-                                let pressed = selected || resp.is_pointer_button_down_on();
-                                let fill = if selected {
-                                    palette.cell_revealed
-                                } else {
-                                    palette.surface
-                                };
-                                icons::draw_bevel_rect(
-                                    ui.painter(),
-                                    r,
-                                    2.0,
-                                    palette.bevel_light,
-                                    palette.bevel_dark,
-                                    fill,
-                                    !pressed,
-                                );
-                                ui.painter().text(
-                                    r.center(),
-                                    Align2::CENTER_CENTER,
-                                    label,
-                                    FontId::proportional(13.0),
-                                    if selected {
-                                        palette.dig_accent
-                                    } else {
-                                        palette.text_primary
-                                    },
-                                );
-                                if resp.clicked() && !selected {
-                                    self.settings.theme = mode;
-                                    self.settings.theme.palette().apply_to_ctx(ui.ctx());
-                                    self.settings.save();
-                                }
-                            }
-                        });
-
-                        ui.add_space(12.0);
-
-                        // Language section
-                        ui.label(
-                            RichText::new(s.language_label)
-                                .size(12.5)
-                                .color(palette.text_muted),
-                        );
-                        ui.add_space(5.0);
-                        let col_w = ((ui.available_width() - 8.0) * 0.5).max(80.0);
-                        for pair in Language::ALL.chunks(2) {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 8.0;
-                                for &lang in pair {
-                                    let selected = self.settings.language == lang;
-                                    let (r, resp) =
-                                        ui.allocate_exact_size(vec2(col_w, 32.0), Sense::click());
-                                    let pressed = selected || resp.is_pointer_button_down_on();
-                                    let fill = if selected {
-                                        palette.cell_revealed
-                                    } else {
-                                        palette.surface
-                                    };
-                                    icons::draw_bevel_rect(
-                                        ui.painter(),
-                                        r,
-                                        2.0,
-                                        palette.bevel_light,
-                                        palette.bevel_dark,
-                                        fill,
-                                        !pressed,
+                let bg_idx = ui.painter().add(Shape::Noop);
+                let frame_resp = Frame::NONE.inner_margin(Margin::same(16)).show(ui, |ui| {
+                    ui.set_width(inner_w);
+                    ScrollArea::vertical()
+                        .max_height(max_scroll_h)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.set_width(inner_w);
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.vertical(|ui| {
+                                // Header row
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(s.settings_title)
+                                            .size(16.5)
+                                            .color(palette.text_primary),
                                     );
-                                    ui.painter().text(
-                                        r.center(),
-                                        Align2::CENTER_CENTER,
-                                        lang.native_name(),
-                                        FontId::proportional(13.0),
-                                        if selected {
-                                            palette.dig_accent
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        let (close_rect, close_resp) = ui.allocate_exact_size(
+                                            Vec2::splat(28.0),
+                                            Sense::click(),
+                                        );
+                                        let down = close_resp.is_pointer_button_down_on();
+                                        icons::draw_bevel_rect(
+                                            ui.painter(),
+                                            close_rect,
+                                            2.0,
+                                            palette.bevel_light,
+                                            palette.bevel_dark,
+                                            palette.surface,
+                                            !down,
+                                        );
+                                        icons::draw_close_icon(
+                                            ui.painter(),
+                                            close_rect.center(),
+                                            14.0,
+                                            palette.text_primary,
+                                        );
+                                        if close_resp.on_hover_text(s.close).clicked() {
+                                            self.settings_open = false;
+                                        }
+                                    });
+                                });
+
+                                ui.add_space(12.0);
+
+                                // Theme section (Dark | OLED | Light)
+                                ui.label(
+                                    RichText::new(s.theme_label)
+                                        .size(12.5)
+                                        .color(palette.text_muted),
+                                );
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    let btn_w = ((inner_w - 12.0) / 3.0).max(60.0);
+                                    for (mode, label) in [
+                                        (ThemeMode::Dark, s.theme_dark),
+                                        (ThemeMode::Oled, s.theme_oled),
+                                        (ThemeMode::Light, s.theme_light),
+                                    ] {
+                                        let selected = self.settings.theme == mode;
+                                        let (r, resp) = ui.allocate_exact_size(
+                                            vec2(btn_w, 34.0),
+                                            Sense::click(),
+                                        );
+                                        let pressed = selected || resp.is_pointer_button_down_on();
+                                        let fill = if selected {
+                                            palette.cell_revealed
                                         } else {
-                                            palette.text_primary
-                                        },
-                                    );
-                                    if resp.clicked() && !selected {
-                                        self.settings.language = lang;
-                                        self.settings.save();
+                                            palette.surface
+                                        };
+                                        icons::draw_bevel_rect(
+                                            ui.painter(),
+                                            r,
+                                            2.0,
+                                            palette.bevel_light,
+                                            palette.bevel_dark,
+                                            fill,
+                                            !pressed,
+                                        );
+                                        ui.painter().text(
+                                            r.center(),
+                                            Align2::CENTER_CENTER,
+                                            label,
+                                            FontId::proportional(13.0),
+                                            if selected {
+                                                palette.dig_accent
+                                            } else {
+                                                palette.text_primary
+                                            },
+                                        );
+                                        if resp.clicked() && !selected {
+                                            self.settings.theme = mode;
+                                            self.settings.theme.palette().apply_to_ctx(ui.ctx());
+                                            self.settings.save();
+                                        }
+                                    }
+                                });
+
+                                ui.add_space(12.0);
+
+                                // Language section
+                                ui.label(
+                                    RichText::new(s.language_label)
+                                        .size(12.5)
+                                        .color(palette.text_muted),
+                                );
+                                ui.add_space(6.0);
+                                let col_w = ((inner_w - 8.0) * 0.5).max(80.0);
+                                let lang_pairs: Vec<_> = Language::ALL.chunks(2).collect();
+                                let lang_row_count = lang_pairs.len();
+                                for (row_idx, pair) in lang_pairs.into_iter().enumerate() {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 8.0;
+                                        for &lang in pair {
+                                            let selected = self.settings.language == lang;
+                                            let (r, resp) = ui.allocate_exact_size(
+                                                vec2(col_w, 32.0),
+                                                Sense::click(),
+                                            );
+                                            let pressed =
+                                                selected || resp.is_pointer_button_down_on();
+                                            let fill = if selected {
+                                                palette.cell_revealed
+                                            } else {
+                                                palette.surface
+                                            };
+                                            icons::draw_bevel_rect(
+                                                ui.painter(),
+                                                r,
+                                                2.0,
+                                                palette.bevel_light,
+                                                palette.bevel_dark,
+                                                fill,
+                                                !pressed,
+                                            );
+                                            ui.painter().text(
+                                                r.center(),
+                                                Align2::CENTER_CENTER,
+                                                lang.native_name(),
+                                                FontId::proportional(13.0),
+                                                if selected {
+                                                    palette.dig_accent
+                                                } else {
+                                                    palette.text_primary
+                                                },
+                                            );
+                                            if resp.clicked() && !selected {
+                                                self.settings.language = lang;
+                                                self.settings.save();
+                                            }
+                                        }
+                                    });
+                                    if row_idx + 1 < lang_row_count {
+                                        ui.add_space(6.0);
                                     }
                                 }
-                            });
-                            ui.add_space(5.0);
-                        }
 
-                        ui.add_space(8.0);
+                                ui.add_space(12.0);
 
-                        // Best Times section
-                        ui.label(
-                            RichText::new(s.best_times_title)
-                                .size(12.5)
-                                .color(palette.text_muted),
-                        );
-                        ui.add_space(4.0);
-                        let fmt_best = |v: Option<u64>| match v {
-                            Some(sec) => format!("{:02}:{:02}", sec / 60, sec % 60),
-                            None => "--:--".to_owned(),
-                        };
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 12.0;
-                            for (label, best) in [
-                                (s.easy, fmt_best(self.settings.best_easy)),
-                                (s.medium, fmt_best(self.settings.best_medium)),
-                                (s.hard, fmt_best(self.settings.best_hard)),
-                            ] {
+                                // Best Times section
                                 ui.label(
-                                    RichText::new(format!("{label}: {best}"))
-                                        .size(12.0)
-                                        .color(palette.text_primary),
+                                    RichText::new(s.best_times_title)
+                                        .size(12.5)
+                                        .color(palette.text_muted),
                                 );
-                            }
-                        });
+                                ui.add_space(5.0);
+                                let fmt_best = |v: Option<u64>| match v {
+                                    Some(sec) => format!("{:02}:{:02}", sec / 60, sec % 60),
+                                    None => "--:--".to_owned(),
+                                };
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(12.0, 4.0);
+                                    for (label, best) in [
+                                        (s.easy, fmt_best(self.settings.best_easy)),
+                                        (s.medium, fmt_best(self.settings.best_medium)),
+                                        (s.hard, fmt_best(self.settings.best_hard)),
+                                    ] {
+                                        ui.label(
+                                            RichText::new(format!("{label}: {best}"))
+                                                .size(12.0)
+                                                .color(palette.text_primary),
+                                        );
+                                    }
+                                });
 
-                        ui.add_space(8.0);
-                        ui.label(
-                            RichText::new(s.shortcuts_hint)
-                                .size(11.0)
-                                .color(palette.text_muted),
-                        );
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(format!(
-                                "Minesweeper RS v{} • {}",
-                                env!("CARGO_PKG_VERSION"),
-                                s.license_label
-                            ))
-                            .size(11.0)
-                            .color(palette.text_muted),
-                        );
-                    });
+                                ui.add_space(10.0);
+                                ui.label(
+                                    RichText::new(s.shortcuts_hint)
+                                        .size(11.0)
+                                        .color(palette.text_muted),
+                                );
+                                ui.add_space(5.0);
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Minesweeper RS v{} • {}",
+                                        env!("CARGO_PKG_VERSION"),
+                                        s.license_label
+                                    ))
+                                    .size(11.0)
+                                    .color(palette.text_muted),
+                                );
+                            });
+                        });
                 });
+                ui.painter().set(
+                    bg_idx,
+                    icons::bevel_rect_shape(
+                        frame_resp.response.rect,
+                        3.0,
+                        palette.bevel_light,
+                        palette.bevel_dark,
+                        palette.chassis_bg,
+                        true,
+                    ),
+                );
             });
     }
 }

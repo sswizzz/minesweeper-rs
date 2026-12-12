@@ -13,6 +13,67 @@ pub enum SmileyMood {
     Dead,
 }
 
+/// Builds a classic sharp 45°-mitered 3D raised or sunken bevel rectangle `Shape`.
+pub fn bevel_rect_shape(
+    rect: Rect,
+    thickness: f32,
+    light: Color32,
+    dark: Color32,
+    fill: Color32,
+    raised: bool,
+) -> Shape {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return Shape::Noop;
+    }
+
+    let t = thickness.min(rect.width() * 0.45).min(rect.height() * 0.45).max(1.0);
+    let tl_color = if raised { light } else { dark };
+    let br_color = if raised { dark } else { light };
+
+    let min = rect.min;
+    let max = rect.max;
+    let in_min = pos2(min.x + t, min.y + t);
+    let in_max = pos2(max.x - t, max.y - t);
+
+    Shape::Vec(vec![
+        Shape::rect_filled(rect, 0.0, fill),
+        // Top trapezoid
+        Shape::convex_polygon(
+            vec![min, pos2(max.x, min.y), pos2(in_max.x, in_min.y), in_min],
+            tl_color,
+            Stroke::NONE,
+        ),
+        // Left trapezoid
+        Shape::convex_polygon(
+            vec![min, in_min, pos2(in_min.x, in_max.y), pos2(min.x, max.y)],
+            tl_color,
+            Stroke::NONE,
+        ),
+        // Bottom trapezoid
+        Shape::convex_polygon(
+            vec![
+                pos2(min.x, max.y),
+                pos2(in_min.x, in_max.y),
+                in_max,
+                max,
+            ],
+            br_color,
+            Stroke::NONE,
+        ),
+        // Right trapezoid
+        Shape::convex_polygon(
+            vec![
+                pos2(max.x, min.y),
+                max,
+                in_max,
+                pos2(in_max.x, in_min.y),
+            ],
+            br_color,
+            Stroke::NONE,
+        ),
+    ])
+}
+
 /// Draws a classic sharp 45°-mitered 3D raised or sunken bevel rectangle.
 pub fn draw_bevel_rect(
     painter: &Painter,
@@ -23,55 +84,7 @@ pub fn draw_bevel_rect(
     fill: Color32,
     raised: bool,
 ) {
-    if rect.width() <= 0.0 || rect.height() <= 0.0 {
-        return;
-    }
-
-    let t = thickness.min(rect.width() * 0.45).min(rect.height() * 0.45).max(1.0);
-    let tl_color = if raised { light } else { dark };
-    let br_color = if raised { dark } else { light };
-
-    painter.rect_filled(rect, 0.0, fill);
-
-    let min = rect.min;
-    let max = rect.max;
-    let in_min = pos2(min.x + t, min.y + t);
-    let in_max = pos2(max.x - t, max.y - t);
-
-    // Top trapezoid
-    painter.add(Shape::convex_polygon(
-        vec![min, pos2(max.x, min.y), pos2(in_max.x, in_min.y), in_min],
-        tl_color,
-        Stroke::NONE,
-    ));
-    // Left trapezoid
-    painter.add(Shape::convex_polygon(
-        vec![min, in_min, pos2(in_min.x, in_max.y), pos2(min.x, max.y)],
-        tl_color,
-        Stroke::NONE,
-    ));
-    // Bottom trapezoid
-    painter.add(Shape::convex_polygon(
-        vec![
-            pos2(min.x, max.y),
-            pos2(in_min.x, in_max.y),
-            in_max,
-            max,
-        ],
-        br_color,
-        Stroke::NONE,
-    ));
-    // Right trapezoid
-    painter.add(Shape::convex_polygon(
-        vec![
-            pos2(max.x, min.y),
-            max,
-            in_max,
-            pos2(in_max.x, in_min.y),
-        ],
-        br_color,
-        Stroke::NONE,
-    ));
+    painter.add(bevel_rect_shape(rect, thickness, light, dark, fill, raised));
 }
 
 /// Draws a classic 3-digit 7-segment LED counter (clamped to `-99..=999`).

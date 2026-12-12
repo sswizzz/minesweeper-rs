@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 
 use egui::{
     Align, Align2, Area, Color32, FontData, FontDefinitions, FontFamily, FontId, Frame, Id,
-    Layout, Margin, Order, Panel, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, vec2,
+    Layout, Margin, Order, Panel, Pos2, Rect, RichText, ScrollArea, Sense, Shape, Stroke,
+    StrokeKind, Ui, Vec2, vec2,
 };
 
 use crate::game::{Board, CellState, Difficulty, GameStatus, RevealOutcome};
@@ -819,139 +820,81 @@ impl MinesweeperApp {
                 }
             });
 
-        let modal_w = (screen.width() - 32.0).min(330.0);
-        let modal_h = 330.0;
-        let modal_rect = Rect::from_center_size(screen.center(), vec2(modal_w, modal_h));
+        let modal_w = (screen.width() - 32.0).min(336.0);
+        let inner_w = (modal_w - 32.0).max(200.0);
+        let max_scroll_h = (screen.height() - 56.0).max(160.0);
 
         Area::new(Id::unique("settings_dialog"))
             .order(Order::Tooltip)
-            .fixed_pos(modal_rect.min)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.set_min_size(modal_rect.size());
-                ui.set_max_size(modal_rect.size());
-
-                icons::draw_bevel_rect(
-                    ui.painter(),
-                    modal_rect,
-                    3.0,
-                    palette.bevel_light,
-                    palette.bevel_dark,
-                    palette.chassis_bg,
-                    true,
-                );
-
-                Frame::NONE
-                    .inner_margin(Margin::same(16))
-                    .show(ui, |ui| {
-                        ui.vertical(|ui| {
-                            // Header row
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(s.settings_title)
-                                        .size(17.0)
-                                        .color(palette.text_primary),
-                                );
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    let (close_rect, close_resp) =
-                                        ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
-                                    let down = close_resp.is_pointer_button_down_on();
-                                    icons::draw_bevel_rect(
-                                        ui.painter(),
-                                        close_rect,
-                                        2.0,
-                                        palette.bevel_light,
-                                        palette.bevel_dark,
-                                        palette.surface,
-                                        !down,
-                                    );
-                                    icons::draw_close_icon(
-                                        ui.painter(),
-                                        close_rect.center(),
-                                        15.0,
-                                        palette.text_primary,
-                                    );
-                                    if close_resp.on_hover_text(s.close).clicked() {
-                                        self.settings_open = false;
-                                    }
-                                });
-                            });
-
-                            ui.add_space(12.0);
-
-                            // Theme section
-                            ui.label(
-                                RichText::new(s.theme_label)
-                                    .size(13.0)
-                                    .color(palette.text_muted),
-                            );
-                            ui.add_space(6.0);
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                let btn_w = ((ui.available_width() - 12.0) / 3.0).max(60.0);
-                                for (mode, label) in [
-                                    (ThemeMode::Dark, s.theme_dark),
-                                    (ThemeMode::Oled, s.theme_oled),
-                                    (ThemeMode::Light, s.theme_light),
-                                ] {
-                                    let selected = self.theme == mode;
-                                    let (r, resp) = ui.allocate_exact_size(
-                                        vec2(btn_w, 36.0),
-                                        Sense::click(),
-                                    );
-                                    let pressed = selected || resp.is_pointer_button_down_on();
-                                    let fill = if selected {
-                                        palette.cell_revealed
-                                    } else {
-                                        palette.surface
-                                    };
-                                    icons::draw_bevel_rect(
-                                        ui.painter(),
-                                        r,
-                                        2.0,
-                                        palette.bevel_light,
-                                        palette.bevel_dark,
-                                        fill,
-                                        !pressed,
-                                    );
-                                    ui.painter().text(
-                                        r.center(),
-                                        Align2::CENTER_CENTER,
-                                        label,
-                                        FontId::proportional(13.0),
-                                        if selected {
-                                            palette.dig_accent
-                                        } else {
-                                            palette.text_primary
-                                        },
-                                    );
-                                    if resp.clicked() && !selected {
-                                        self.theme = mode;
-                                        self.theme.palette().apply_to_ctx(ui.ctx());
-                                    }
-                                }
-                            });
-
-                            ui.add_space(14.0);
-
-                            // Language section (2-column touch-friendly grid)
-                            ui.label(
-                                RichText::new(s.language_label)
-                                    .size(13.0)
-                                    .color(palette.text_muted),
-                            );
-                            ui.add_space(6.0);
-                            let col_w = ((ui.available_width() - 8.0) * 0.5).max(80.0);
-                            for pair in Language::ALL.chunks(2) {
+                let bg_idx = ui.painter().add(Shape::Noop);
+                let frame_resp = Frame::NONE.inner_margin(Margin::same(16)).show(ui, |ui| {
+                    ui.set_width(inner_w);
+                    ScrollArea::vertical()
+                        .max_height(max_scroll_h)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.set_width(inner_w);
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.vertical(|ui| {
+                                // Header row
                                 ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 8.0;
-                                    for &lang in pair {
-                                        let selected = self.language == lang;
-                                        let (r, resp) = ui.allocate_exact_size(
-                                            vec2(col_w, 36.0),
+                                    ui.label(
+                                        RichText::new(s.settings_title)
+                                            .size(17.0)
+                                            .color(palette.text_primary),
+                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        let (close_rect, close_resp) = ui.allocate_exact_size(
+                                            Vec2::splat(30.0),
                                             Sense::click(),
                                         );
-                                        let pressed =
-                                            selected || resp.is_pointer_button_down_on();
+                                        let down = close_resp.is_pointer_button_down_on();
+                                        icons::draw_bevel_rect(
+                                            ui.painter(),
+                                            close_rect,
+                                            2.0,
+                                            palette.bevel_light,
+                                            palette.bevel_dark,
+                                            palette.surface,
+                                            !down,
+                                        );
+                                        icons::draw_close_icon(
+                                            ui.painter(),
+                                            close_rect.center(),
+                                            15.0,
+                                            palette.text_primary,
+                                        );
+                                        if close_resp.on_hover_text(s.close).clicked() {
+                                            self.settings_open = false;
+                                        }
+                                    });
+                                });
+
+                                ui.add_space(12.0);
+
+                                // Theme section
+                                ui.label(
+                                    RichText::new(s.theme_label)
+                                        .size(13.0)
+                                        .color(palette.text_muted),
+                                );
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    let btn_w = ((inner_w - 12.0) / 3.0).max(60.0);
+                                    for (mode, label) in [
+                                        (ThemeMode::Dark, s.theme_dark),
+                                        (ThemeMode::Oled, s.theme_oled),
+                                        (ThemeMode::Light, s.theme_light),
+                                    ] {
+                                        let selected = self.theme == mode;
+                                        let (r, resp) = ui.allocate_exact_size(
+                                            vec2(btn_w, 36.0),
+                                            Sense::click(),
+                                        );
+                                        let pressed = selected || resp.is_pointer_button_down_on();
                                         let fill = if selected {
                                             palette.cell_revealed
                                         } else {
@@ -969,34 +912,103 @@ impl MinesweeperApp {
                                         ui.painter().text(
                                             r.center(),
                                             Align2::CENTER_CENTER,
-                                            lang.native_name(),
-                                            FontId::proportional(13.5),
+                                            label,
+                                            FontId::proportional(13.0),
                                             if selected {
                                                 palette.dig_accent
                                             } else {
                                                 palette.text_primary
                                             },
                                         );
-                                        if resp.clicked() {
-                                            self.language = lang;
+                                        if resp.clicked() && !selected {
+                                            self.theme = mode;
+                                            self.theme.palette().apply_to_ctx(ui.ctx());
                                         }
                                     }
                                 });
-                                ui.add_space(6.0);
-                            }
 
-                            ui.add_space(6.0);
-                            ui.label(
-                                RichText::new(format!(
-                                    "Minesweeper RS v{} • {}",
-                                    env!("CARGO_PKG_VERSION"),
-                                    s.license_label
-                                ))
-                                .size(11.5)
-                                .color(palette.text_muted),
-                            );
+                                ui.add_space(14.0);
+
+                                // Language section (2-column touch-friendly grid)
+                                ui.label(
+                                    RichText::new(s.language_label)
+                                        .size(13.0)
+                                        .color(palette.text_muted),
+                                );
+                                ui.add_space(6.0);
+                                let col_w = ((inner_w - 8.0) * 0.5).max(80.0);
+                                let lang_pairs: Vec<_> = Language::ALL.chunks(2).collect();
+                                let lang_row_count = lang_pairs.len();
+                                for (row_idx, pair) in lang_pairs.into_iter().enumerate() {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 8.0;
+                                        for &lang in pair {
+                                            let selected = self.language == lang;
+                                            let (r, resp) = ui.allocate_exact_size(
+                                                vec2(col_w, 36.0),
+                                                Sense::click(),
+                                            );
+                                            let pressed =
+                                                selected || resp.is_pointer_button_down_on();
+                                            let fill = if selected {
+                                                palette.cell_revealed
+                                            } else {
+                                                palette.surface
+                                            };
+                                            icons::draw_bevel_rect(
+                                                ui.painter(),
+                                                r,
+                                                2.0,
+                                                palette.bevel_light,
+                                                palette.bevel_dark,
+                                                fill,
+                                                !pressed,
+                                            );
+                                            ui.painter().text(
+                                                r.center(),
+                                                Align2::CENTER_CENTER,
+                                                lang.native_name(),
+                                                FontId::proportional(13.5),
+                                                if selected {
+                                                    palette.dig_accent
+                                                } else {
+                                                    palette.text_primary
+                                                },
+                                            );
+                                            if resp.clicked() {
+                                                self.language = lang;
+                                            }
+                                        }
+                                    });
+                                    if row_idx + 1 < lang_row_count {
+                                        ui.add_space(6.0);
+                                    }
+                                }
+
+                                ui.add_space(12.0);
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Minesweeper RS v{} • {}",
+                                        env!("CARGO_PKG_VERSION"),
+                                        s.license_label
+                                    ))
+                                    .size(11.5)
+                                    .color(palette.text_muted),
+                                );
+                            });
                         });
-                    });
+                });
+                ui.painter().set(
+                    bg_idx,
+                    icons::bevel_rect_shape(
+                        frame_resp.response.rect,
+                        3.0,
+                        palette.bevel_light,
+                        palette.bevel_dark,
+                        palette.chassis_bg,
+                        true,
+                    ),
+                );
             });
     }
 }
