@@ -86,10 +86,12 @@ cargo run --release --bin minesweeper-rs
 minesweeper-rs/
 ├── Cargo.toml                   # Unified Android + Desktop dependencies & metadata
 ├── build.rs                     # Embeds Windows .ico resource on #[cfg(windows)]
+├── CODE_SIGNING_POLICY.md       # SignPath Foundation open-source code signing policy
 ├── LICENSE                      # GNU Affero General Public License v3.0 (AGPL-3.0)
 ├── README.md                    # English documentation
 ├── README.vi.md                 # Vietnamese documentation
 ├── .github/workflows/
+│   ├── build-msix.yml           # Packages unsigned .msix for Microsoft Store submission
 │   └── release.yml              # Unified CI/CD for Android, Windows, macOS & Linux
 ├── android/res/                 # Android launcher icons (mdpi..xxxhdpi)
 ├── assets/
@@ -97,6 +99,9 @@ minesweeper-rs/
 │   │   └── BeVietnamPro-SemiBold.ttf
 │   ├── icon.ico                 # Multi-resolution Windows icon (16-256 px)
 │   └── icon.png                 # App icon (512x512)
+├── docs/
+│   └── WINDOWS_SIGNING_AND_STORE.md  # SignPath & Microsoft Store setup guide
+├── windows/msix/                # Microsoft Store AppxManifest.xml & logo assets
 └── src/
     ├── lib.rs                   # Shared library exports + android_main entry point
     ├── main.rs                  # Desktop GUI entry point (Windows / macOS / Linux)
@@ -114,6 +119,14 @@ minesweeper-rs/
         ├── mobile_viewport.rs   # Touch tap/hold/pinch-to-zoom gesture recognizer
         └── mobile_app.rs        # Mobile portrait UI & HUD
 ```
+
+---
+
+## Code Signing Policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+See the full [Code signing policy](CODE_SIGNING_POLICY.md) and the [Windows signing & Microsoft Store setup guide](docs/WINDOWS_SIGNING_AND_STORE.md).
 
 ---
 

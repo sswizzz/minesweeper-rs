@@ -1,0 +1,138 @@
+name: Build Windows MSIX (Microsoft Store)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "4-part MSIX version (e.g. 0.3.2.0)"
+        required: false
+        default: ""
+      identity_name:
+        description: "Store Package/Identity/Name (defaults to vars.MSIX_IDENTITY_NAME)"
+        required: false
+        default: ""
+      publisher:
+        description: "Store Package/Identity/Publisher CN=... (defaults to vars.MSIX_PUBLISHER)"
+        required: false
+        default: ""
+      publisher_display_name:
+        description: "Store PublisherDisplayName (defaults to vars.MSIX_PUBLISHER_DISPLAY_NAME)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build-msix:
+    name: Build Windows MSIX (x64 for Microsoft Store)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust toolchain (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+
+      - name: Build release EXE
+        run: cargo build --release --bin minesweeper-rs --target x86_64-pc-windows-msvc
+
+      - name: Stage MSIX contents & render AppxManifest.xml
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_IDENTITY: ${{ github.event.inputs.identity_name }}
+          INPUT_PUBLISHER: ${{ github.event.inputs.publisher }}
+          INPUT_PUBLISHER_DISPLAY: ${{ github.event.inputs.publisher_display_name }}
+          VAR_IDENTITY: ${{ vars.MSIX_IDENTITY_NAME }}
+          VAR_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          VAR_PUBLISHER_DISPLAY: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          $rawVer = $env:INPUT_VERSION
+          if ([string]::IsNullOrWhiteSpace($rawVer)) {
+            $refName = "${{ github.ref_name }}"
+            if ($refName -match '^v?(\d+\.\d+\.\d+)$') {
+              $rawVer = "$($Matches[1]).0"
+            } elseif ((Get-Content Cargo.toml -Raw) -match 'version\s*=\s*"(\d+\.\d+\.\d+)"') {
+              $rawVer = "$($Matches[1]).0"
+            } else {
+              $rawVer = "0.3.2.0"
+            }
+          }
+
+          $identityName = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_IDENTITY)) { $env:INPUT_IDENTITY } elseif (-not [string]::IsNullOrWhiteSpace($env:VAR_IDENTITY)) { $env:VAR_IDENTITY } else { "sswizzz.MinesweeperRS" }
+          $publisher = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_PUBLISHER)) { $env:INPUT_PUBLISHER } elseif (-not [string]::IsNullOrWhiteSpace($env:VAR_PUBLISHER)) { $env:VAR_PUBLISHER } else { "CN=sswizzz" }
+          $publisherDisplay = if (-not [string]::IsNullOrWhiteSpace($env:INPUT_PUBLISHER_DISPLAY)) { $env:INPUT_PUBLISHER_DISPLAY } elseif (-not [string]::IsNullOrWhiteSpace($env:VAR_PUBLISHER_DISPLAY)) { $env:VAR_PUBLISHER_DISPLAY } else { "sswizzz" }
+
+          Write-Output "MSIX Identity Name: $identityName"
+          Write-Output "MSIX Publisher: $publisher"
+          Write-Output "MSIX Version: $rawVer"
+
+          if (Test-Path "msix-staging") { Remove-Item "msix-staging" -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path "msix-staging/Assets" | Out-Null
+
+          Copy-Item "target/x86_64-pc-windows-msvc/release/minesweeper-rs.exe" "msix-staging/minesweeper-rs.exe" -Force
+          Copy-Item "windows/msix/Assets/*.png" "msix-staging/Assets/" -Force
+
+          $manifest = Get-Content -LiteralPath "windows/msix/AppxManifest.xml" -Raw
+          $manifest = $manifest.Replace("__MSIX_IDENTITY_NAME__", $identityName)
+          $manifest = $manifest.Replace("__MSIX_PUBLISHER__", $publisher)
+          $manifest = $manifest.Replace("__MSIX_VERSION__", $rawVer)
+          $manifest = $manifest.Replace("__MSIX_PUBLISHER_DISPLAY_NAME__", $publisherDisplay)
+
+          $manifestOut = Join-Path (Get-Location) "msix-staging/AppxManifest.xml"
+          [System.IO.File]::WriteAllText($manifestOut, $manifest, (New-Object System.Text.UTF8Encoding $false))
+
+          $outMsix = "minesweeper-rs-$rawVer-x64.msix"
+          Add-Content -Path $env:GITHUB_ENV -Value "OUT_MSIX=$outMsix"
+
+      - name: Locate makeappx.exe and pack MSIX
+        shell: pwsh
+        run: |
+          $kitsPath = "C:\Program Files (x86)\Windows Kits\10\bin"
+          $latestSdkBin = Get-ChildItem -Path $kitsPath |
+            Where-Object { $_.PSIsContainer -and $_.Name -match '^10\.' -and (Test-Path (Join-Path $_.FullName "x64\makeappx.exe")) } |
+            Sort-Object { [version]$_.Name } -Descending |
+            Select-Object -First 1
+
+          if (-not $latestSdkBin) {
+            throw "makeappx.exe not found under $kitsPath"
+          }
+
+          $makeAppx = Join-Path $latestSdkBin.FullName "x64\makeappx.exe"
+          Write-Output "Using makeappx: $makeAppx"
+
+          & $makeAppx pack /d "msix-staging" /p "$env:OUT_MSIX" /o /v
+          if ($LASTEXITCODE -ne 0) {
+            throw "makeappx pack failed with exit code $LASTEXITCODE"
+          }
+
+          if (Test-Path "msix-verify") { Remove-Item "msix-verify" -Recurse -Force }
+          & $makeAppx unpack /p "$env:OUT_MSIX" /d "msix-verify" /o
+          if ($LASTEXITCODE -ne 0) {
+            throw "makeappx unpack verification failed with exit code $LASTEXITCODE"
+          }
+
+          if (-not (Test-Path "msix-verify/minesweeper-rs.exe") -or -not (Test-Path "msix-verify/AppxManifest.xml")) {
+            throw "Verified unpacked MSIX is missing expected files!"
+          }
+
+          $item = Get-Item $env:OUT_MSIX
+          Write-Output "Built & verified $env:OUT_MSIX ($($item.Length) bytes)"
+
+      - name: Upload unsigned MSIX artifact (ready for Microsoft Store upload)
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-msix-store
+          path: ${{ env.OUT_MSIX }}

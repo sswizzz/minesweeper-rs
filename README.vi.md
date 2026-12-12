@@ -86,10 +86,12 @@ cargo run --release --bin minesweeper-rs
 minesweeper-rs/
 ├── Cargo.toml                   # Cấu hình & dependencies chung cho Android + Desktop
 ├── build.rs                     # Nhúng icon .ico trên Windows (#[cfg(windows)])
+├── CODE_SIGNING_POLICY.md       # Chính sách ký chữ ký số nguồn mở SignPath Foundation
 ├── LICENSE                      # Giấy phép GNU Affero General Public License v3.0 (AGPL-3.0)
 ├── README.md                    # Tài liệu tiếng Anh (trang chính)
 ├── README.vi.md                 # Tài liệu tiếng Việt
 ├── .github/workflows/
+│   ├── build-msix.yml           # Đóng gói file .msix cho Microsoft Store
 │   └── release.yml              # CI/CD gộp build Android, Windows, macOS & Linux
 ├── android/res/                 # Icon Android launcher (mdpi..xxxhdpi)
 ├── assets/
@@ -97,6 +99,9 @@ minesweeper-rs/
 │   │   └── BeVietnamPro-SemiBold.ttf
 │   ├── icon.ico                 # Bộ icon Windows đa kích thước (16-256 px)
 │   └── icon.png                 # Logo ứng dụng (512x512)
+├── docs/
+│   └── WINDOWS_SIGNING_AND_STORE.md  # Hướng dẫn ký số SignPath & nộp Microsoft Store
+├── windows/msix/                # AppxManifest.xml & bộ logo cho Microsoft Store
 └── src/
     ├── lib.rs                   # Export module dùng chung + điểm vào android_main
     ├── main.rs                  # Điểm vào Desktop GUI (Windows / macOS / Linux)
@@ -114,6 +119,14 @@ minesweeper-rs/
         ├── mobile_viewport.rs   # Nhận diện chạm/giữ/chụm 2 ngón trên Mobile
         └── mobile_app.rs        # Giao diện & HUD dọc cho Android
 ```
+
+---
+
+## Chính sách Ký chữ ký số (Code Signing Policy)
+
+Ký chữ ký số miễn phí được tài trợ bởi [SignPath.io](https://signpath.io), chứng chỉ bởi [SignPath Foundation](https://signpath.org).
+
+Xem chi tiết [Code signing policy](CODE_SIGNING_POLICY.md) và [Hướng dẫn ký số SignPath & nộp Microsoft Store](docs/WINDOWS_SIGNING_AND_STORE.md).
 
 ---
 
