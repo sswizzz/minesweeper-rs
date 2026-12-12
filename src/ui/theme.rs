@@ -26,7 +26,7 @@ impl ThemeMode {
     }
 }
 
-/// Classic 3D-bevel color tokens for Light (Win7 Silver-Gray), Dark (Charcoal) & OLED themes.
+/// Classic 3D-bevel color tokens for Light (Classic Win95), Dark (Charcoal) & OLED themes.
 #[derive(Clone, Copy, Debug)]
 pub struct ThemePalette {
     pub is_dark: bool,
@@ -138,16 +138,16 @@ impl ThemePalette {
     pub const fn light() -> Self {
         Self {
             is_dark: false,
-            chassis_bg: Color32::from_rgb(164, 172, 181),
-            surface: Color32::from_rgb(179, 186, 195),
-            bevel_light: Color32::from_rgb(213, 219, 226),
-            bevel_dark: Color32::from_rgb(103, 112, 122),
-            cell_hidden: Color32::from_rgb(184, 192, 201),
-            cell_revealed: Color32::from_rgb(168, 176, 186),
-            cell_grid_line: Color32::from_rgb(125, 134, 145),
-            cell_mine_exploded: Color32::from_rgb(215, 38, 38),
-            cell_wrong_flag: Color32::from_rgb(206, 132, 136),
-            cell_correct_flag: Color32::from_rgb(142, 184, 151),
+            chassis_bg: Color32::from_rgb(192, 192, 192),       // #c0c0c0
+            surface: Color32::from_rgb(192, 192, 192),          // #c0c0c0
+            bevel_light: Color32::from_rgb(254, 254, 254),      // #fefefe
+            bevel_dark: Color32::from_rgb(129, 129, 129),       // #818181
+            cell_hidden: Color32::from_rgb(192, 192, 192),      // #c0c0c0
+            cell_revealed: Color32::from_rgb(192, 192, 192),    // #c0c0c0
+            cell_grid_line: Color32::from_rgb(129, 129, 129),   // #818181
+            cell_mine_exploded: Color32::from_rgb(255, 0, 0),   // #ff0000
+            cell_wrong_flag: Color32::from_rgb(235, 165, 165),
+            cell_correct_flag: Color32::from_rgb(158, 208, 168),
             led_bg: Color32::from_rgb(0, 0, 0),
             led_off: Color32::from_rgb(74, 0, 0),
             led_on: Color32::from_rgb(255, 0, 0),
@@ -158,18 +158,18 @@ impl ThemePalette {
             flag_accent: Color32::from_rgb(235, 20, 20),
             text_primary: Color32::from_rgb(20, 24, 31),
             text_muted: Color32::from_rgb(76, 84, 96),
-            dig_accent: Color32::from_rgb(0, 42, 212),
-            win_accent: Color32::from_rgb(0, 115, 32),
-            loss_accent: Color32::from_rgb(198, 24, 24),
+            dig_accent: Color32::from_rgb(0, 0, 205),
+            win_accent: Color32::from_rgb(0, 128, 0),           // #008000
+            loss_accent: Color32::from_rgb(220, 20, 20),
             number_colors: [
-                Color32::from_rgb(0, 42, 212),   // 1: Crisp Royal Blue
-                Color32::from_rgb(0, 111, 0),    // 2: Forest Green
-                Color32::from_rgb(198, 24, 24),  // 3: Crimson Red
-                Color32::from_rgb(0, 0, 128),    // 4: Navy
-                Color32::from_rgb(128, 0, 0),    // 5: Maroon
-                Color32::from_rgb(0, 112, 112),  // 6: Deep Teal
-                Color32::from_rgb(20, 24, 31),   // 7: Charcoal Black
-                Color32::from_rgb(75, 85, 99),   // 8: Slate Gray
+                Color32::from_rgb(0, 0, 255),     // 1: Blue   #0000FF
+                Color32::from_rgb(0, 128, 0),     // 2: Green  #008000
+                Color32::from_rgb(255, 0, 0),     // 3: Red    #FF0000
+                Color32::from_rgb(0, 0, 128),     // 4: Navy   #000080
+                Color32::from_rgb(128, 0, 0),     // 5: Maroon #800000
+                Color32::from_rgb(0, 128, 128),   // 6: Teal   #008080
+                Color32::from_rgb(0, 0, 0),       // 7: Black  #000000
+                Color32::from_rgb(128, 128, 128), // 8: Gray   #808080
             ],
         }
     }
@@ -229,10 +229,26 @@ mod tests {
     }
 
     #[test]
-    fn light_palette_uses_calm_gray_separation() {
+    fn light_palette_matches_classic_win95_spec() {
         let light = ThemeMode::Light.palette();
         assert!(!light.is_dark);
-        assert_ne!(light.bevel_light, Color32::WHITE);
-        assert_ne!(light.cell_hidden, light.cell_revealed);
+        assert_eq!(light.chassis_bg, Color32::from_rgb(0xC0, 0xC0, 0xC0));
+        assert_eq!(light.bevel_light, Color32::from_rgb(0xFE, 0xFE, 0xFE));
+        assert_eq!(light.bevel_dark, Color32::from_rgb(0x81, 0x81, 0x81));
+        assert_eq!(light.cell_hidden, Color32::from_rgb(0xC0, 0xC0, 0xC0));
+        assert_eq!(light.cell_revealed, Color32::from_rgb(0xC0, 0xC0, 0xC0));
+        assert_eq!(
+            light.number_colors,
+            [
+                Color32::from_rgb(0x00, 0x00, 0xFF),
+                Color32::from_rgb(0x00, 0x80, 0x00),
+                Color32::from_rgb(0xFF, 0x00, 0x00),
+                Color32::from_rgb(0x00, 0x00, 0x80),
+                Color32::from_rgb(0x80, 0x00, 0x00),
+                Color32::from_rgb(0x00, 0x80, 0x80),
+                Color32::from_rgb(0x00, 0x00, 0x00),
+                Color32::from_rgb(0x80, 0x80, 0x80),
+            ]
+        );
     }
 }
